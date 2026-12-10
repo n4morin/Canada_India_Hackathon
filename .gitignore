@@ -13,3 +13,7 @@ __pycache__/
 
 # Saved Cohere replies stay local
 backend/artifacts/llm_cache/
+
+# Local vector store and run logs
+.chroma_db/
+logs/
