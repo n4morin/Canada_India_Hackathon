@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Patients</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <main class="page">
+    <header class="header-card">
+      <h1>Patients</h1>
+      <p class="subtitle">Patient intake portal &mdash; upload a hospital admission note and get it parsed to Markdown.</p>
+      <button id="intake-btn" class="btn btn-primary" type="button">intake</button>
+    </header>
+  </main>
+
+  <dialog id="intake-dialog" class="intake-dialog">
+    <div id="form-panel" class="dialog-panel">
+      <form id="intake-form" novalidate>
+        <h2>New patient intake</h2>
+
+        <label class="field-label" for="patient-id">Patient ID</label>
+        <input type="number" id="patient-id" name="patient_id" min="1" step="1"
+               placeholder="e.g. 10023" autocomplete="off" inputmode="numeric">
+
+        <label class="field-label" for="admission-note">Hospital Admission Note</label>
+        <input type="file" id="admission-note" name="admission_note"
+               accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff,.tif,.pdf" multiple>
+        <p class="field-hint">Photos (.jpg, .png, .webp, &hellip;) or a PDF document.</p>
+
+        <div id="form-status" class="form-status" aria-live="polite"></div>
+
+        <div class="dialog-actions">
+          <button type="button" id="cancel-btn" class="btn btn-ghost">Cancel</button>
+          <button type="submit" id="submit-btn" class="btn btn-primary" disabled>Submit</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="success-panel" class="dialog-panel hidden">
+      <h2>Admission note parsed</h2>
+      <p>Patient ID <strong id="success-patient"></strong> &mdash; saved as
+        <strong id="success-filename"></strong>.</p>
+      <a id="download-link" class="btn btn-primary" download>Download markdown</a>
+      <div class="dialog-actions">
+        <button type="button" id="close-btn" class="btn btn-ghost">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    const dialog = document.getElementById('intake-dialog');
+    const intakeBtn = document.getElementById('intake-btn');
+    const form = document.getElementById('intake-form');
+    const formPanel = document.getElementById('form-panel');
+    const successPanel = document.getElementById('success-panel');
+    const patientIdInput = document.getElementById('patient-id');
+    const fileInput = document.getElementById('admission-note');
+    const submitBtn = document.getElementById('submit-btn');
+    const statusEl = document.getElementById('form-status');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const closeBtn = document.getElementById('close-btn');
+    const downloadLink = document.getElementById('download-link');
+
+    // Reset the intake dialog to its initial state: cleared form, no status
+    // message, submit disabled, and the form panel shown over the success panel.
+    function resetDialog() {
+      form.reset();
+      statusEl.textContent = '';
+      statusEl.className = 'form-status';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Submit';
+      formPanel.classList.remove('hidden');
+      successPanel.classList.add('hidden');
+    }
+
+    // True only when Patient ID is a positive whole number AND at least one
+    // admission-note file has been chosen. Used to gate the submit button.
+    function fieldsValid() {
+      const idValue = patientIdInput.value.trim();
+      const idFilled = idValue !== '' && Number.isInteger(Number(idValue)) && Number(idValue) >= 1;
+      const fileFilled = fileInput.files.length > 0;
+      return idFilled && fileFilled;
+    }
+
+    // Enable or disable the submit button to match the current field state.
+    function refreshSubmitState() {
+      submitBtn.disabled = !fieldsValid();
+    }
+
+    // Open the intake dialog fresh whenever the intake button is clicked.
+    intakeBtn.addEventListener('click', () => {
+      resetDialog();
+      dialog.showModal();
+    });
+
+    cancelBtn.addEventListener('click', () => dialog.close());
+    closeBtn.addEventListener('click', () => dialog.close());
+
+    patientIdInput.addEventListener('input', refreshSubmitState);
+    fileInput.addEventListener('change', refreshSubmitState);
+
+    // Submit the intake form: POST it to /intake, show a "Parsing..." state
+    // while the server parses the note, then swap to the success panel with
+    // the download link. On failure, show the error and re-check the fields.
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (submitBtn.disabled) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Parsing\u2026';
+      statusEl.className = 'form-status info';
+      statusEl.textContent = 'Uploading and parsing the admission note\u2026';
+
+      try {
+        const response = await fetch('/intake', { method: 'POST', body: new FormData(form) });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || 'Submission failed.');
+        }
+        document.getElementById('success-patient').textContent = data.patient_id;
+        document.getElementById('success-filename').textContent = data.filename;
+        downloadLink.href = data.download_url;
+        formPanel.classList.add('hidden');
+        successPanel.classList.remove('hidden');
+      } catch (err) {
+        statusEl.className = 'form-status error';
+        statusEl.textContent = err.message;
+        submitBtn.textContent = 'Submit';
+        refreshSubmitState();
+      }
+    });
+  </script>
+</body>
+</html>
