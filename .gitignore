@@ -1,0 +1,15 @@
+# Hackathon data must never be committed (terms of use: no sharing outside the event)
+data/
+*.csv
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets
+.env
+
+# Saved Cohere replies stay local
+backend/artifacts/llm_cache/
