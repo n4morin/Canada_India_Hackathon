@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 BACK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACK))
+import diagnostic_timeout  # noqa: E402
 import llm  # noqa: E402
 import main  # noqa: E402
 import reading  # noqa: E402
@@ -23,6 +24,23 @@ DOC = (EX / "doctor_assessment.txt").read_text(encoding="utf-8")
 FOUND = [("Troponin 185 is probably chronic from his kidney disease", "troponin_stays_flat", 0), ("ACS is unlikely", "heart_attack_unlikely", 0),
          ("repeat troponin in 3 hours", "troponin_repeated", 3), ("his wife thinks it is serious", "cannot_check", 0)]  # the last is invented
 
+# Fake agent replies for the Diagnostic Timeout. Each one mixes good evidence with things the code must drop.
+TIMEOUT_REPLIES = [
+    (diagnostic_timeout.ADVOCATE_SCHEMA, {"points": [
+        {"claim": "Troponin is rising between samples", "evidence": {"quote": "troponin 342 at 3 h", "risk_factor": ""}},
+        {"claim": "Q waves point to ischemia", "evidence": {"quote": "", "risk_factor": "Pathological Q waves"}},
+        {"claim": "He has crushing chest pain", "evidence": {"quote": "crushing chest pain radiating to jaw", "risk_factor": ""}},  # invented
+        {"claim": "Risk of MI is 90 percent", "evidence": {"quote": "", "risk_factor": "Pathological Q waves"}}]}),  # states a number
+    (diagnostic_timeout.CHALLENGER_SCHEMA, {"alternatives": [
+        {"diagnosis": "Troponin rise from kidney disease", "supporting": [{"quote": "Chronic kidney disease", "risk_factor": ""}],
+         "against": [{"quote": "troponin 342 at 3 h", "risk_factor": ""}], "distinguishing_test": "Repeat troponin to see the trend"},
+        {"diagnosis": "Aortic dissection", "supporting": [{"quote": "tearing back pain", "risk_factor": ""}],  # invented
+         "against": [], "distinguishing_test": "CT angiogram"}]}),
+    (diagnostic_timeout.JUDGE_SCHEMA, {"leaning": "fits_heart_attack", "agreements": ["Troponin is above the limit"],
+                                      "disagreements": ["Whether the rise is from the kidneys", "Give aspirin 160 mg now"],  # a dose
+                                      "deciding_test": "Urgent echocardiogram for a new wall motion abnormality", "missing_data": ["Prior ECG"]}),
+]
+
 
 @pytest.fixture()
 def api(monkeypatch):
@@ -31,6 +49,9 @@ def api(monkeypatch):
             return copy.deepcopy(FULL if "342" in user else ARRIVAL)
         if schema is reading.FINDINGS_SCHEMA:
             return {"findings": [{"category": "medication", "quote": "Metformin"}, {"category": "condition", "quote": "Gout"}]}  # Gout is invented
+        for agent_schema, reply in TIMEOUT_REPLIES:
+            if schema is agent_schema:
+                return copy.deepcopy(reply)
         return {"assumptions": [{"quote": q, "check": c, "due_hours": d} for q, c, d in FOUND]}
     monkeypatch.setattr(llm, "ask_json", fake)
     main.CASES.clear()
@@ -181,3 +202,127 @@ def test_works_without_the_llm(api, monkeypatch):
     assert api.post("/cases", json={"note": NOTE}).status_code == 503
     r = api.post("/cases", json={"patient": {"age": 64, "sex": "M", "labs": [{"test": "troponin", "value": 185}]}})
     assert r.status_code == 201 and 0 < r.json()["risk"]["probability"] < 1
+
+
+def test_undetectable_first_troponin_does_not_crash(api):
+    # A first troponin of 0 used to divide by zero, breaking this case and the whole ward list.
+    patient = {"age": 64, "sex": "M", "labs": [{"test": "troponin", "value": 0}]}
+    cid = api.post("/cases", json={"patient": patient}).json()["id"]
+    out = result(api, cid, 3, **trop(40))
+    assert "up from 0" in out["case"]["injury_or_attack"]["checks"][1]["detail"]
+    assert api.get("/cases").status_code == 200
+    rising = {**patient, "labs": [{"test": "troponin", "value": 0, "hours": 0}, {"test": "troponin", "value": 50, "hours": 3}]}
+    assert api.post("/predict", json=rising).status_code == 200
+
+
+class _FakeCohere:
+    """Says "too busy" a set number of times, then answers."""
+    def __init__(self, busy_times):
+        self.busy_times, self.calls = busy_times, 0
+
+    def chat(self, **_):
+        self.calls += 1
+        if self.calls <= self.busy_times:
+            raise llm.TooManyRequestsError(body=None)
+        text = type("Text", (), {"type": "text", "text": '{"ok": true}'})()
+        return type("Res", (), {"message": type("Msg", (), {"content": [text]})(), "finish_reason": "COMPLETE"})()
+
+
+@pytest.fixture()
+def real_llm(monkeypatch):
+    monkeypatch.setenv("CO_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "USE_CACHE", False)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)  # don't actually wait in tests
+
+
+def test_rate_limit_is_retried(real_llm, monkeypatch):
+    fake = _FakeCohere(busy_times=2)
+    monkeypatch.setattr(llm, "_client", fake)
+    assert llm.ask_json("s", "u", {}) == {"ok": True} and fake.calls == 3
+
+
+def test_rate_limit_gives_up_with_a_clear_error(real_llm, monkeypatch):
+    fake = _FakeCohere(busy_times=99)
+    monkeypatch.setattr(llm, "_client", fake)
+    with pytest.raises(llm.LLMError, match="TooManyRequestsError"):
+        llm.ask_json("s", "u", {})
+    assert fake.calls == len(llm.RETRY_WAITS) + 1
+
+
+def test_half_written_cache_is_ignored(real_llm, monkeypatch, tmp_path):
+    monkeypatch.setattr(llm, "USE_CACHE", True)
+    monkeypatch.setattr(llm, "CACHE", tmp_path)
+    monkeypatch.setattr(llm, "_client", _FakeCohere(busy_times=0))
+    assert llm.ask_json("s", "u", {}) == {"ok": True}  # writes the cache
+    (cached,) = tmp_path.glob("*.json")
+    cached.write_text('{"ok": tr', encoding="utf-8")  # as if the laptop died mid-write
+    assert llm.ask_json("s", "u", {}) == {"ok": True}
+    assert json.loads(cached.read_text(encoding="utf-8")) == {"ok": True}
+
+
+# ---- Diagnostic Timeout ----
+def test_alert_comes_with_a_diagnostic_timeout(api):
+    cid = start(api)
+    out = result(api, cid, 3, **trop(342))
+    t = out["alert"]["diagnostic_timeout"]
+    assert t["label"] == "DRAFT – requires clinician approval"
+    # the number comes from the model, not the agents
+    assert t["model"]["probability"] == out["case"]["risk"]["probability"]
+    claims = [p["claim"] for p in t["for_heart_attack"]]
+    assert claims == ["Troponin is rising between samples", "Q waves point to ischemia"]  # invented and numeric ones dropped
+    assert t["for_heart_attack"][0]["evidence"] == {"quote": "troponin 342 at 3 h", "source": "results"}
+    assert [a["diagnosis"] for a in t["alternatives"]] == ["Troponin rise from kidney disease"]  # invented one dropped
+    assert t["alternatives"][0]["supporting"][0]["source"] == "note"
+    assert t["verdict"]["disagreements"] == ["Whether the rise is from the kidneys"]  # the dose was dropped
+    assert t["verdict"]["deciding_test"].startswith("Urgent echocardiogram")
+    assert len(t["dropped"]) == 4
+    assert out["case"]["timeouts"] == [t]
+
+
+def test_no_alert_means_no_timeout(api):
+    cid = start(api)
+    out = result(api, cid, 3, **trop(190))  # flat troponin: nothing broken
+    assert out["alert"] is None and out["case"]["timeouts"] == []
+
+
+def test_timeout_can_be_turned_off(api, monkeypatch):
+    monkeypatch.setattr(main, "AUTO_TIMEOUT", False)
+    cid = start(api)
+    out = result(api, cid, 3, **trop(342))
+    assert out["alert"] and "diagnostic_timeout" not in out["alert"]
+
+
+def test_alert_still_arrives_if_cohere_fails_during_the_timeout(api, monkeypatch):
+    cid = start(api)
+
+    def down(*_):
+        raise llm.LLMError("Cohere request failed")
+    monkeypatch.setattr(llm, "ask_json", down)
+    out = result(api, cid, 3, **trop(342))
+    assert out["alert"]["sentences"] and "error" in out["alert"]["diagnostic_timeout"]
+
+
+def test_timeout_on_demand(api):
+    cid = start(api)
+    r = api.post(f"/cases/{cid}/diagnostic_timeout")
+    assert r.status_code == 200 and r.json()["model"]["probability"] == api.get(f"/cases/{cid}").json()["risk"]["probability"]
+    assert api.post("/cases/nope/diagnostic_timeout").status_code == 404
+
+
+@pytest.mark.parametrize("text, safe", [
+    ("Troponin is rising", True), ("SpO2 94% on room air", True), ("Creatinine 168 umol/L", True),
+    ("Probability of MI is high", False), ("There is a 60% risk of infarction", False), ("Give aspirin 160 mg", False),
+    ("Start 5000 units of heparin", False), ("", False)])
+def test_agent_text_filter(text, safe):
+    assert diagnostic_timeout._is_safe_text(text) is safe
+
+
+def test_results_sheet_has_a_quotable_troponin_trend():
+    record = {"labs": [{"test": "troponin", "value": 185, "hours": 0}, {"test": "troponin", "value": 342, "hours": 3}], "vitals": [], "ecg": None}
+    assert "troponin rose from 185 to 342 ng/L between 0 h and 3 h" in diagnostic_timeout.results_sheet(record)
+
+
+def test_repeated_evidence_is_kept_once():
+    sources = {"note": "JVP not elevated.", "doctor notes": "", "results": ""}
+    same = {"quote": "JVP not elevated.", "risk_factor": ""}
+    assert diagnostic_timeout._checked_unique([same, same, same], sources, []) == [{"quote": "JVP not elevated.", "source": "note"}]
