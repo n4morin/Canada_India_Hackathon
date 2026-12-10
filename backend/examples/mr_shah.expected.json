@@ -1,0 +1,131 @@
+{
+ "age": 64,
+ "sex": "M",
+ "reason_for_admission": "Shortness of breath and diaphoresis",
+ "main_reason_1": "Shortness of breath",
+ "main_reason_2": "Sweating",
+ "conditions": {
+  "aids_hiv": "",
+  "stroke": "",
+  "kidney_disease": "Chronic kidney disease, stage G3b",
+  "lung_disease": "",
+  "heart_failure": "",
+  "dementia": "",
+  "diabetes": "Type 2 diabetes mellitus",
+  "paralysis": "",
+  "cancer": "",
+  "mild_liver_disease": "",
+  "severe_liver_disease": "",
+  "peptic_ulcer": "",
+  "artery_disease_limbs": "Peripheral arterial disease",
+  "rheumatic_disease": ""
+ },
+ "flags": {
+  "chest_text": false,
+  "sob_text": true,
+  "sweat_text": true,
+  "pain_radiating": false,
+  "exertional": false,
+  "own_cad_history": false,
+  "family_history": true,
+  "dyslipidemia": true,
+  "no_complaint_recorded": false
+ },
+ "labs": [
+  {
+   "test": "troponin",
+   "value": 185,
+   "unit": "ng/L",
+   "hours": 0
+  },
+  {
+   "test": "troponin",
+   "value": 342,
+   "unit": "ng/L",
+   "hours": 3
+  },
+  {
+   "test": "creatinine",
+   "value": 186,
+   "unit": "umol/L",
+   "hours": 0
+  },
+  {
+   "test": "glucose",
+   "value": 12.4,
+   "unit": "mmol/L",
+   "hours": 0
+  },
+  {
+   "test": "urea",
+   "value": 13.8,
+   "unit": "mmol/L",
+   "hours": 0
+  },
+  {
+   "test": "wbc",
+   "value": 10.8,
+   "unit": "10^9/L",
+   "hours": 0
+  },
+  {
+   "test": "haemoglobin",
+   "value": 118,
+   "unit": "g/L",
+   "hours": 0
+  },
+  {
+   "test": "potassium",
+   "value": 4.8,
+   "unit": "mmol/L",
+   "hours": 0
+  },
+  {
+   "test": "sodium",
+   "value": 136,
+   "unit": "mmol/L",
+   "hours": 0
+  }
+ ],
+ "vitals": [
+  {
+   "type": "hr",
+   "value": 98,
+   "unit": "beats/min",
+   "hours": 0
+  },
+  {
+   "type": "sbp",
+   "value": 148,
+   "unit": "mmHg",
+   "hours": 0
+  },
+  {
+   "type": "dbp",
+   "value": 92,
+   "unit": "mmHg",
+   "hours": 0
+  },
+  {
+   "type": "respiratory_rate",
+   "value": 24,
+   "unit": "breaths/min",
+   "hours": 0
+  },
+  {
+   "type": "temperature",
+   "value": 36.5,
+   "unit": "C",
+   "hours": 0
+  }
+ ],
+ "ecg": {
+  "done": true,
+  "st_segment": "Not stated",
+  "t_wave": "Inverted",
+  "q_wave": "Pathological",
+  "affected_region": "Not stated",
+  "rhythm": "Normal sinus",
+  "conduction_abnormality": "Not stated"
+ }
+}
