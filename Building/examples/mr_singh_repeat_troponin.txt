@@ -1,0 +1,6 @@
+LABORATORY REPORT
+
+Patient: Mr. Singh
+Sample: Repeat blood sample, collected 3 hours after the first
+Test: High-sensitivity troponin I
+Result: 54 ng/L

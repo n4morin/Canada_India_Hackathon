@@ -111,7 +111,8 @@ def build_up(record):
 
     a, b = model.predict_components(model.frame([s for _, _, s in steps]))
     ps = [float(p) for p in (a + b) / 2]
-    return [{"step": name, "detail": detail, "probability": round(p, 4), "change": round(p - ps[i - 1], 4) if i else None}
+    return [{"step": name, "detail": detail, "probability": round(p, 4), "change": round(p - ps[i - 1], 4) if i else None,
+             "logistic": round(float(a[i]), 4), "ebm": round(float(b[i]), 4)}
             for i, ((name, detail, _), p) in enumerate(zip(steps, ps))]
 
 

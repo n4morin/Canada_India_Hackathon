@@ -9,7 +9,7 @@ export function OverrideLog({ log }) {
   const rows = log.filter((e) => e.kind === "override").reverse();
   return (
     <Card>
-      <CardHeader><CardTitle className="text-xl">Override log</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Where doctors disagreed</CardTitle></CardHeader>
       <CardContent>
         {rows.length ? (
           <Table>
@@ -22,7 +22,7 @@ export function OverrideLog({ log }) {
               ))}
             </TableBody>
           </Table>
-        ) : <p>No overrides yet.</p>}
+        ) : <p>Nobody has disagreed with the score yet.</p>}
       </CardContent>
     </Card>
   );
@@ -33,12 +33,12 @@ export function LearningReport({ log, llm, run }) {
   const decided = new Map(log.filter((e) => e.kind === "proposal").map((e) => [e.title, e.decision]));
   return (
     <Card>
-      <CardHeader><CardTitle className="text-xl">Learning report</CardTitle><CardDescription>Summarises override reasons. Nothing retrains automatically.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>What we can learn</CardTitle><CardDescription>A summary of their reasons. Nothing changes by itself.</CardDescription></CardHeader>
       <CardContent className="space-y-3">
-        <Button disabled={!llm} onClick={() => run(async () => setReport(await api("/learning-report", null, "POST")))}>Summarise overrides</Button>
+        <Button disabled={!llm} onClick={() => run(async () => setReport(await api("/learning-report", null, "POST")))}>Summarise</Button>
         {report && <p>{report.summary}</p>}
         {report?.proposals.map((p) => (
-          <div key={p.title} className="rounded-lg border p-3">
+          <div key={p.title} className="rounded-2xl bg-white/[0.04] p-4">
             <b>{p.title}</b><p className="text-sm">{p.why}</p>
             {decided.has(p.title) ? <p className="mt-2 text-sm font-semibold">Decision: {decided.get(p.title)}</p> : (
               <div className="mt-2 flex gap-2">

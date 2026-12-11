@@ -1,0 +1,6 @@
+LABORATORY REPORT
+
+Patient: Mr. Shah
+Sample: Repeat blood sample, collected 3 hours after the first
+Test: High-sensitivity troponin I
+Result: 342 ng/L

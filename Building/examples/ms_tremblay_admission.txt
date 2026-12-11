@@ -1,0 +1,38 @@
+HOSPITAL ADMISSION NOTE
+
+Patient: Ms. Tremblay
+Age: 41 years
+Sex: Female
+Reason for admission: Palpitations
+
+History
+Two days of palpitations and lightheadedness, worse after coffee. Denies chest pain, shortness of breath and sweating. No history of heart disease. No family history of heart disease.
+
+Past medical history
+Asthma
+
+Home medications
+Salbutamol inhaler as needed
+
+Allergies: Penicillin
+
+Vital signs
+Blood pressure 118/74 mmHg
+Heart rate 92 beats/min
+Respiratory rate 16 breaths/min
+Temperature 36.8 C
+SpO2 99% on room air
+
+Examination
+Comfortable. Regular heart rhythm, no murmurs. Chest clear.
+
+Bloods
+Haemoglobin 131 g/L
+White blood cell count 6.9 x 10^9/L
+Sodium 140 mmol/L
+Potassium 4.1 mmol/L
+Creatinine 64 umol/L
+Glucose 5.4 mmol/L
+High-sensitivity troponin I 3 ng/L
+
+ECG: Normal sinus rhythm. No ST-segment changes. T waves and Q waves normal.

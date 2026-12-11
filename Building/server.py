@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field  # noqa: E402
 
 import documents  # noqa: E402
 import explain  # noqa: E402
+import inbox  # noqa: E402
 import llm  # noqa: E402
 import main as team  # noqa: E402  the team's backend
 import reading  # noqa: E402
@@ -27,6 +28,7 @@ import risk  # noqa: E402
 from to_api import UNIT  # noqa: E402
 
 app = team.app
+team.AUTO_TIMEOUT = False  # the screen shows "What doesn't fit?" instead, and results no longer wait for the agents
 LOG = HERE / "data" / "overrides.json"  # data/ is gitignored
 
 
@@ -37,6 +39,19 @@ def _spans(note, items):
         if at:
             out.append({"start": at[0], "end": at[1], "label": item.get("field") or item.get("category")})
     return out
+
+
+# ---- the path every patient follows: record, assess, retest, decide ----
+def _step(case):
+    if case.get("outcome"):
+        return "done"
+    if not case.get("checked"):
+        return "record"
+    if not case["doctor_notes"]:
+        return "assess"
+    unresolved = any(w["status"] in ("broken", "overdue") and not w["decision"] and (w["at_stake"] or {}).get("matters") for w in case["watches"])
+    troponins = sum(l["test"] == "troponin" for l in case["record"]["labs"])
+    return "retest" if unresolved or troponins < 2 else "decide"
 
 
 @app.get("/board")
@@ -54,15 +69,16 @@ def board():
                          "probability": c["risk"]["probability"], "tier": c["risk"]["tier"], "reason": raising,
                          "has_troponin": bool(trop),
                          "last_troponin_h": max(trop) if trop else None,
-                         "unresolved": unresolved,
-                         "version": f"{len(c['risk_history'])}.{len(c['watches'])}.{unresolved}.{c['findings'] is not None}"})
+                         "unresolved": unresolved, "step": _step(c),
+                         "version": f"{len(c['risk_history'])}.{len(c['watches'])}.{unresolved}.{c['findings'] is not None}.{c['fit_wanted']}.{c['fit'] is not None}.{_step(c)}"})
         return rows
 
 
 @app.get("/ui/options")
 def options():
     return {"conditions": risk.model.cm_vocab, "reasons": reading.REASONS, "units": UNIT,
-            "llm_key": bool(llm.api_key())}
+            "llm_key": bool(llm.api_key()),
+            "example_note": (BACKEND / "examples" / "doctor_assessment.txt").read_text(encoding="utf-8").strip()}
 
 
 @app.post("/explain")
@@ -103,10 +119,12 @@ def create_confirmed(body: Confirmed, later: BackgroundTasks):
     view = team.create_case(team.NewCase(label=body.label, patient=body.patient), later)
     with team.LOCK:
         case = team.CASES[view["id"]]
-        case["note"], case["evidence"] = body.note, body.evidence
+        case["note"], case["evidence"], case["checked"] = body.note, body.evidence, True  # the doctor has just been through the form
         if body.note and body.read_by_llm:
             case["findings"] = None
             later.add_task(team._load_findings, case, body.note)
+        if body.note:
+            later.add_task(team._load_abnormal, case)
         return team._view(case)
 
 
@@ -127,6 +145,90 @@ def highlights(case_id: str):
     with team.LOCK:
         case = team._get(case_id)
         return _spans(case["note"], (case["evidence"] or []) + (case["findings"] or []))
+
+
+# ---- the inbox ----
+class Pasted(BaseModel):
+    text: str = Field(..., min_length=20, max_length=30000)
+
+
+@app.get("/inbox")
+def see_inbox():
+    return inbox.JOBS[-30:]
+
+
+@app.post("/inbox", status_code=202)
+def add_to_inbox(files: list[UploadFile] = File(...)):
+    return [inbox.add_file(f.filename or "file", f.file.read(documents.MAX_BYTES + 1)) for f in files]
+
+
+@app.post("/inbox/text", status_code=202)
+def paste_into_inbox(body: Pasted):
+    return inbox.add(body.text, "Pasted text")
+
+
+@app.post("/inbox/example/{which}", status_code=202)
+def example_into_inbox(which: Literal["record", "result"]):
+    examples = BACKEND / "examples"
+    if which == "result":
+        return inbox.add((examples / "mr_shah_repeat_troponin.txt").read_text(encoding="utf-8"), "mr_shah_repeat_troponin.txt")
+    note = (examples / "mr_shah_arrival.md").read_text(encoding="utf-8")
+
+    def saved():  # the team's saved reading of the note, used only if Cohere can't be reached
+        facts = json.loads((examples / "mr_shah.expected.json").read_text(encoding="utf-8"))
+        facts["labs"] = [l for l in facts["labs"] if l["value"] != 342]  # the repeat has not happened yet
+        record, evidence, problems = reading._to_patient(facts, note)
+        return {"record": record, "evidence": evidence, "problems": problems}
+    return inbox.add(note, "mr_shah_arrival.md", saved=saved)
+
+
+@app.delete("/inbox/{job_id}", status_code=204)
+def dismiss(job_id: str):
+    inbox.JOBS[:] = [j for j in inbox.JOBS if j["id"] != job_id]
+
+
+# ---- moving along the path ----
+@app.post("/cases/{case_id}/checked")
+def mark_checked(case_id: str):
+    """The doctor has checked what we read from the note."""
+    with team.LOCK:
+        case = team._get(case_id)
+        case["checked"] = True
+        return team._view(case)
+
+
+PLAN_TIER = {"treat": "act", "watch": "observe", "rule_out": "clear"}
+
+
+class Outcome(BaseModel):
+    plan: Literal["treat", "watch", "rule_out"]
+    reason: str = Field("", max_length=2000)
+    handover: str = Field("", max_length=10000)
+    author: str = Field("Doctor", max_length=80)
+
+
+@app.post("/cases/{case_id}/outcome")
+def set_outcome(case_id: str, body: Outcome):
+    """The doctor decides. If that differs from the score, why goes in the override log."""
+    with team.LOCK:
+        case = team._get(case_id)
+        tier, has_troponin = case["risk"]["tier"], any(l["test"] == "troponin" for l in case["record"]["labs"])
+        shown = "observe" if tier == "clear" and not has_troponin else tier
+        if PLAN_TIER[body.plan] != shown:
+            if len(body.reason.strip()) < 3:
+                raise team.HTTPException(422, detail="Say why you disagree with the score.")
+            case["override"] = _append({"kind": "override", "case": case["label"], "model_tier": tier, "probability": case["risk"]["probability"],
+                                        "tier": PLAN_TIER[body.plan], "reason": body.reason.strip(), "author": body.author})
+        case["outcome"] = {**body.model_dump(), "hours": case["now"]}
+        return team._view(case)
+
+
+@app.post("/cases/{case_id}/reopen")
+def reopen(case_id: str):
+    with team.LOCK:
+        case = team._get(case_id)
+        case["outcome"] = None
+        return team._view(case)
 
 
 # ---- overrides and the learning report ----
@@ -196,6 +298,8 @@ def guidelines():
     passages = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
     return [p for p in passages if p["verified"] and p["quote"]]
 
+
+inbox.start()
 
 mimetypes.add_type("text/javascript", ".js")  # Windows can serve .js as text, which breaks modules
 app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="ui")

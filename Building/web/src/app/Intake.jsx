@@ -46,12 +46,12 @@ function toPatient(f) {
   };
 }
 
-export default function Intake({ options, llm, run, done }) {
-  const [label, setLabel] = useState("");
-  const [note, setNote] = useState("");
+export default function Intake({ options, llm, run, done, start }) {
+  const [label, setLabel] = useState(start?.label || "");
+  const [note, setNote] = useState(start?.note || "");
   const [files, setFiles] = useState([]);
-  const [read, setRead] = useState(null);
-  const [form, setForm] = useState(() => toForm(null));
+  const [read, setRead] = useState(start?.record ? { evidence: start.evidence || [], problems: start.problems || [], spans: start.spans || [] } : null);
+  const [form, setForm] = useState(() => toForm(start?.record || null));
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const docs = useRef(null);
@@ -81,7 +81,7 @@ export default function Intake({ options, llm, run, done }) {
   };
 
   const score = () => run(async () => {
-    const view = await api("/cases/confirmed", { label: label.trim() || "New patient", patient: toPatient(form), note: note.trim() || null, evidence: read?.evidence || [], read_by_llm: !!read });
+    const view = await api("/cases/confirmed", { label: label.trim() || "New patient", patient: toPatient(form), note: note.trim() || null, evidence: read?.evidence || [], read_by_llm: !!read && !!note.trim() });
     await done(view.id);
   });
 
@@ -105,11 +105,11 @@ export default function Intake({ options, llm, run, done }) {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <Card>
-        <CardHeader><CardTitle className="text-xl">Add the admission note</CardTitle><CardDescription>PDF, photo, DOCX or TXT. Use synthetic notes only.</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Add the admission note</CardTitle><CardDescription>PDF, photo, DOCX or TXT. Use synthetic notes only.</CardDescription></CardHeader>
         <CardContent className="space-y-3">
           <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); }}
-            className={cn("flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 transition-colors", over && "border-primary bg-accent")}>
+            className={cn("flex flex-col items-center gap-3 rounded-3xl border border-dashed border-white/25 p-8 transition-colors", over && "border-primary bg-accent")}>
             <p>Drop files here</p>
             <div className="flex gap-3">
               <Button variant="outline" onClick={() => docs.current.click()}><FileText />PDF or document</Button>
@@ -119,27 +119,27 @@ export default function Intake({ options, llm, run, done }) {
             <input ref={photos} data-testid="photos" type="file" multiple hidden accept="image/png,image/jpeg,image/webp" capture="environment" onChange={choose} />
           </div>
           {files.map((f, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-md border p-2 text-sm">
+            <div key={i} className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3 text-sm">
               {f.preview ? <img src={f.preview} alt={f.name} className="size-14 rounded object-cover" /> : <FileText className="size-6" />}
               <div><b>{f.name}</b><p className="text-muted-foreground">{f.status === "ok" ? "Text read" : f.error}</p></div>
             </div>
           ))}
-          <Textarea aria-label="Note text" rows={12} className="max-h-96" placeholder="Or paste the note here" value={note} onChange={(e) => { setNote(e.target.value); setRead(null); }} />
+          <Textarea aria-label="Note text" rows={12} className="max-h-96 min-h-64" placeholder="Or paste the note here" value={note} onChange={(e) => { setNote(e.target.value); setRead(null); }} />
           <div className="flex items-center gap-3">
             <Button disabled={!llm || busy || note.trim().length < 20} onClick={readNote}>{busy ? "Reading note..." : "Read note"}</Button>
-            <span className="text-sm text-muted-foreground">{!llm ? "Note reading is off. Enter values by hand." : options.llm_key ? "Cohere copies facts from the note. It does not estimate risk." : "No Cohere key in backend/.env."}</span>
+            <span className="text-sm text-muted-foreground">{!llm ? "Reading needs a Cohere key. Type the values in." : options.llm_key ? "Cohere copies facts from the note. It does not estimate risk." : "No Cohere key in backend/.env."}</span>
           </div>
           {read && (
             <>
               <h3 className="font-semibold">Where the values came from</h3>
-              <div className="max-h-80 overflow-auto"><Marked text={note} spans={read.spans.map((s) => ({ ...s, title: s.label }))} /></div>
+              <div className="max-h-80 overflow-auto"><Marked text={note} spans={read.spans.map((s) => ({ ...s, title: s.label, plain: true }))} /></div>
             </>
           )}
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-xl">Check the values, then score</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Check the values, then score</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           {read?.problems.map((p) => <Alert key={p}><AlertDescription>{p}</AlertDescription></Alert>)}
           <div className="grid grid-cols-3 gap-3">

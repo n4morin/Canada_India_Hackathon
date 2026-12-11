@@ -1,7 +1,6 @@
 import { cn } from "cn";
-import { ChevronRight } from "lucide-react";
+import { motion } from "motion/react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { pct } from "@/lib/risk";
 import Hover from "./Hover";
 
 // Position (percent of width and height) and plain explanation of every node.
@@ -27,10 +26,10 @@ function Node({ id, node, ioa, on, current }) {
   return (
     <Hover trigger={
       <button data-node={id} aria-current={current} style={{ left: `${node.x}%`, top: `${node.y}%` }}
-        className={cn("absolute w-[19%] -translate-x-1/2 -translate-y-1/2 rounded-lg border-2 px-2 py-1.5 text-center text-sm leading-tight transition-all hover:z-10 hover:scale-110 hover:shadow-lg",
-          current ? "border-primary bg-primary text-primary-foreground" : on ? "border-primary bg-card shadow-sm" : "border-dashed bg-card text-muted-foreground")}>
-        <span className="font-semibold">{node.title}</span>
-        {check && <span className="block">{answer}</span>}
+        className={cn("absolute w-[21%] -translate-x-1/2 -translate-y-1/2 rounded-2xl border px-2 py-2 text-center text-xs leading-tight transition-all duration-200 hover:z-10 hover:scale-105",
+          current ? "border-(--tone) bg-[#2a2a2d]" : on ? "border-white/25 bg-[#232325]" : "border-white/[0.07] bg-[#1d1d1f] text-muted-foreground")}>
+        <span className="font-medium">{node.title}</span>
+        {check && <span className={cn("mt-0.5 block", on ? "text-foreground/70" : "")}>{answer}</span>}
       </button>}>
       <p className="font-semibold">{node.title}</p>
       <p className="mt-1 text-sm">{node.about}</p>
@@ -41,50 +40,35 @@ function Node({ id, node, ioa, on, current }) {
   );
 }
 
+const TONE = { fits_attack: "act", injury_new: "observe", injury_unclear: "observe", injury_stable: "observe", no_injury: "clear" };
+
 export default function DecisionTree({ view }) {
   const ioa = view.injury_or_attack;
   const path = PATHS[ioa.stage];
   const onEdge = (a, b) => path.includes(a) && path.includes(b);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-xl">How it reached the decision</CardTitle>
-        <CardDescription className="text-foreground">{ioa.summary} <span className="text-muted-foreground">Hover or tap any node for the explanation.</span></CardDescription>
+    <Card className="border-0 bg-transparent p-0" style={{ "--tone": TONE[ioa.stage] ? `var(--${TONE[ioa.stage]})` : "var(--foreground)" }}>
+      <CardHeader className="px-0">
+        <CardTitle>Injury or heart attack?</CardTitle>
+        <CardDescription>{ioa.summary}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="relative h-80">
+      <CardContent className="px-0 space-y-4">
+        <div className="relative h-72">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
-            {EDGES.map(([a, b]) => (
-              <line key={a + b} x1={NODES[a].x} y1={NODES[a].y} x2={NODES[b].x} y2={NODES[b].y} vectorEffect="non-scaling-stroke"
-                stroke={onEdge(a, b) ? "var(--primary)" : "var(--input)"} strokeWidth={onEdge(a, b) ? 5 : 1.5} />
+            {EDGES.map(([a, b]) => <line key={a + b} x1={NODES[a].x} y1={NODES[a].y} x2={NODES[b].x} y2={NODES[b].y} vectorEffect="non-scaling-stroke" stroke="white" strokeOpacity={0.1} strokeWidth={1.5} />)}
+            {EDGES.filter(([a, b]) => onEdge(a, b)).map(([a, b], i) => (
+              <motion.line key={ioa.stage + a + b} x1={NODES[a].x} y1={NODES[a].y} vectorEffect="non-scaling-stroke" stroke="white" strokeOpacity={0.7} strokeWidth={2} strokeLinecap="round"
+                initial={{ x2: NODES[a].x, y2: NODES[a].y }} animate={{ x2: NODES[b].x, y2: NODES[b].y }} transition={{ duration: 0.12, delay: i * 0.1, ease: "easeInOut" }} />
             ))}
           </svg>
           {EDGES.map(([a, b, label]) => (
-            <span key={a + b} className="absolute -translate-x-1/2 -translate-y-1/2 rounded bg-card px-1 text-xs font-semibold" style={{ left: `${(NODES[a].x + NODES[b].x) / 2}%`, top: `${(NODES[a].y + NODES[b].y) / 2}%` }}>{label}</span>
+            <span key={a + b} className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-card px-1.5 text-[11px] text-muted-foreground" style={{ left: `${(NODES[a].x + NODES[b].x) / 2}%`, top: `${(NODES[a].y + NODES[b].y) / 2}%` }}>{label}</span>
           ))}
           {Object.entries(NODES).map(([id, node]) => (
             <Node key={id} id={id} node={node} ioa={ioa} on={path.includes(id)} current={path.at(-1) === id} />
           ))}
         </div>
-        <div className="border-t pt-3">
-          <h3 className="mb-2 text-sm font-semibold">How the model's risk built up</h3>
-          <div className="flex flex-wrap items-center gap-1">
-            {view.build_up.map((b, i) => (
-              <span key={b.step + i} className="flex items-center gap-1">
-                {i > 0 && <ChevronRight className="size-4 text-muted-foreground" />}
-                <Hover trigger={
-                  <button className="rounded-lg border bg-card px-3 py-1.5 text-left text-sm transition-all hover:border-primary hover:shadow-md">
-                    <span className="block text-muted-foreground">{b.step}</span><b className="text-base tabular-nums">{pct(b.probability)}</b>
-                  </button>}>
-                  <p className="font-semibold">{b.step}</p>
-                  {b.detail && <p className="text-sm">{b.detail}</p>}
-                  <p className="mt-2 text-sm">{b.change === null ? `Starting point: ${pct(b.probability)}.` : `Adding this moved the risk ${b.change >= 0 ? "up" : "down"} by ${(Math.abs(b.change) * 100).toFixed(1)} points, to ${pct(b.probability)}.`}</p>
-                </Hover>
-              </span>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">The tree is a rule-based checklist. The risk figure comes from the trained model, which is not a tree.</p>
-        </div>
+        <p className="text-xs text-muted-foreground">These are fixed rules from the medical definition. The risk score is worked out separately.</p>
       </CardContent>
     </Card>
   );

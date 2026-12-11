@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, model_validator  # noqa: E402
 
 import clinical  # noqa: E402
 import diagnostic_timeout  # noqa: E402
+import fit  # noqa: E402
 import llm  # noqa: E402
 import reading  # noqa: E402
 import risk  # noqa: E402
@@ -194,8 +195,45 @@ def _load_findings(case, note):
         case["findings"] = found
 
 
+def _load_abnormal(case):
+    """Read the note's abnormal findings early, so they are ready by the time the doctor writes something."""
+    try:
+        found = fit.read_findings(case["note"] or "")
+    except llm.LLMError:
+        return
+    with LOCK:
+        case["abnormal"] = found
+
+
+def _load_fit(case, wanted):
+    """Work out what each diagnosis would explain. Slow, so it runs after the doctor's note is saved."""
+    with LOCK:
+        note, found = case["note"] or "", case.get("abnormal")
+        doctor = "\n\n".join(f"[At {d['hours']:g} h]\n{d['text']}" for d in case["doctor_notes"])
+    try:
+        work = fit.work_out(note, doctor, found)
+    except llm.LLMError as e:
+        work = {"error": str(e)}
+    with LOCK:
+        if case["fit_wanted"] == wanted:  # a newer note has not been saved meanwhile
+            case["fit"] = work
+
+
+def _fit_view(case):
+    """null until the doctor writes something; then loading, error or ready."""
+    if not case["fit_wanted"]:
+        return None
+    work = case["fit"]
+    if work is None:
+        return {"status": "loading"}
+    if "error" in work:
+        return {"status": "error", "error": work["error"]}
+    return {"status": "ready", **fit.show(work, case["record"], case["note"])}
+
+
 def _view(case):
-    out = copy.deepcopy({k: v for k, v in case.items() if k != "record"})
+    out = copy.deepcopy({k: v for k, v in case.items() if k not in ("record", "fit", "fit_wanted", "abnormal")})
+    out["fit"] = _fit_view(case)
     out["record"] = copy.deepcopy(case["record"])
     out["injury_or_attack"] = clinical.injury_or_attack(case["record"])
     out["build_up"] = risk.build_up(case["record"])
@@ -245,12 +283,13 @@ def create_case(body: NewCase, later: BackgroundTasks):
     case = {"id": f"c{next(_case_ids)}", "label": body.label,
             "now": max([0] + [x["hours"] or 0 for x in record["labs"] + record["vitals"]]),
             "record": record, "note": body.note, **got, "risk": None, "risk_history": [], "doctor_notes": [], "watches": [], "alerts": [],
-            "timeouts": []}
+            "timeouts": [], "fit": None, "fit_wanted": 0}
     _rescore(case, "Arrival")
     with LOCK:
         CASES[case["id"]] = case
         if body.note is not None:
             later.add_task(_load_findings, case, body.note)
+            later.add_task(_load_abnormal, case)
         return _view(case)
 
 
@@ -279,7 +318,7 @@ def delete_case(case_id: str):
 
 
 @app.post("/cases/{case_id}/doctor_notes")
-def add_doctor_note(case_id: str, body: DoctorNote):
+def add_doctor_note(case_id: str, body: DoctorNote, later: BackgroundTasks):
     """The doctor writes as usual. We find what their reasoning depends on and watch it, silently."""
     with LOCK:
         _get(case_id)
@@ -295,6 +334,8 @@ def add_doctor_note(case_id: str, body: DoctorNote):
                                     "note": len(case["doctor_notes"]) - 1, "start": start, "end": end,  # where to highlight it
                                     "author": body.author, "hours": hours, "status": "waiting", "fact": "", "decision": None,
                                     "at_stake": clinical.what_is_at_stake(case["record"], a["check"])})
+        case["fit"], case["fit_wanted"] = None, case["fit_wanted"] + 1
+        later.add_task(_load_fit, case, case["fit_wanted"])
         alert = _recheck(case)
     _timeout_for_alert(case, alert)
     with LOCK:

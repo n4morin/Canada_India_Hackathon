@@ -1,185 +1,211 @@
+import { HeartPulse, Menu } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import { num, shownTier, troponins } from "@/lib/risk";
-import Contributions from "./Contributions";
-import DecisionTree from "./DecisionTree";
+import { num, pct, shownTier, TierBadge, troponins } from "@/lib/risk";
+import Assess from "./Assess";
+import Decide from "./Decide";
+import Details from "./Details";
+import Home, { Reading } from "./Home";
 import Intake from "./Intake";
-import PatientColumns from "./PatientColumns";
+import { Count } from "./motion";
+import Record from "./Record";
 import { LearningReport, OverrideLog } from "./Records";
-import RiskCard from "./RiskCard";
-import Workbench from "./Workbench";
+import Retest from "./Retest";
+import Sidebar from "./Sidebar";
+import Stepper, { STEPS } from "./Stepper";
 
-// Rule-in first, then anything unresolved, then by risk.
-const order = (rows) => [...rows].sort((a, b) =>
-  (shownTier(b.tier, b.has_troponin) === "act") - (shownTier(a.tier, a.has_troponin) === "act")
-  || (b.unresolved > 0) - (a.unresolved > 0) || b.probability - a.probability);
+const HOME = { kind: "home" };
+const READ_TIME = 1000; // show the note being read for at least this long
 
+// One place at a time: home, a record being read, a patient, the form, or the override log.
 export default function App() {
   const [setup, setSetup] = useState(null);
-  const [view, setView] = useState("patient");
   const [rows, setRows] = useState([]);
-  const [id, setId] = useState(null);
+  const [jobs, setJobs] = useState([]);
+  const [place, setPlace] = useState(HOME);
   const [data, setData] = useState(null); // {c, highlights, explanation}
-  const [whatif, setWhatif] = useState(null);
+  const [screen, setScreen] = useState("record");
+  const [details, setDetails] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [log, setLog] = useState([]);
-  const [llm, setLlm] = useState(true);
-  const [search, setSearch] = useState("");
-  const [error, setError] = useState("");
-  const current = useRef(null);
+  const [notices, setNotices] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const here = useRef(HOME);
   const version = useRef("");
-  const whatifSeq = useRef(0);
-  const timer = useRef(null);
+  const seen = useRef(null);
+  const began = useRef(0);
+  const events = useRef(null);
+
+  const go = useCallback((to) => { here.current = to; setPlace(to); setMenu(false); setDetails(false); window.scrollTo({ top: 0, behavior: "instant" }); }, []);
+  const say = useCallback((text, caseId) => {
+    const id = Math.random();
+    setNotices((old) => [...old.filter((n) => n.text !== text), { id, text, caseId }].slice(-3));
+    setTimeout(() => setNotices((old) => old.filter((n) => n.id !== id)), 8000);
+  }, []);
 
   const load = useCallback(async (caseId) => {
     const [c, highlights, explanation] = await Promise.all([api(`/cases/${caseId}`), api(`/cases/${caseId}/highlights`), api(`/cases/${caseId}/explain`)]);
-    if (current.current === caseId) setData({ c, highlights, explanation }); // ignore a late reply for another patient
+    if (here.current.id === caseId) setData({ c, highlights, explanation }); // ignore a late reply for another patient
   }, []);
 
-  const open = useCallback(async (caseId) => {
-    current.current = caseId;
-    whatifSeq.current++;
-    setId(caseId); setWhatif(null); setView("patient"); setData(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    await load(caseId).catch((e) => setError(e.message));
-  }, [load]);
-
-  const refresh = useCallback(async (force) => {
-    const [board, entries] = await Promise.all([api("/board"), api("/overrides")]);
-    setRows(board); setLog(entries);
-    const row = board.find((r) => r.id === current.current);
-    if (current.current && !row) { current.current = null; setId(null); setData(null); }
-    else if (row && (force || row.version !== version.current)) await load(row.id);
-    version.current = row?.version ?? "";
+  const tick = useCallback(async (force) => {
+    const [board, inbox] = await Promise.all([api("/board"), api("/inbox")]);
+    setRows(board); setJobs(inbox);
+    const at = here.current;
+    const row = at.kind === "case" && board.find((r) => r.id === at.id);
+    if (at.kind === "case" && !row) go(HOME);
+    if (row && (force || row.version !== version.current)) { version.current = row.version; await load(row.id); }
+    if (!seen.current) seen.current = new Map(inbox.map((j) => [j.id, j.status]));
+    for (const j of inbox) {
+      const was = seen.current.get(j.id);
+      seen.current.set(j.id, j.status);
+      if (j.status !== was && j.status !== "reading") events.current?.(j, board);
+    }
     return board;
-  }, [load]);
+  }, [go, load]);
 
-  const run = useCallback(async (work) => {
-    setError("");
-    try { await work(); await refresh(true); } catch (e) { setError(e.message); }
-  }, [refresh]);
+  const open = useCallback(async (caseId, to) => {
+    version.current = ""; setData(null);
+    go({ kind: "case", id: caseId });
+    try {
+      const board = await tick(true);
+      const step = board.find((r) => r.id === caseId)?.step;
+      setScreen(to || (step === "done" ? "decide" : step) || "record");
+    } catch (e) { say(e.message); }
+  }, [go, say, tick]);
 
-  useEffect(() => {
-    Promise.all([api("/ui/options"), api("/model/info"), api("/guidelines"), refresh(false)])
-      .then(([options, info, guidelines, board]) => {
-        setSetup({ options, info, guidelines });
-        if (board.length && !current.current) open(order(board)[0].id);
-      })
-      .catch((e) => setError(e.message));
-    const poll = setInterval(() => refresh(false).catch(() => setError("Lost contact with the server.")), 4000);
-    return () => clearInterval(poll);
-  }, [refresh, open]);
-
-  const shown = order(rows).filter((r) => r.label.toLowerCase().includes(search.trim().toLowerCase()));
-
-  useEffect(() => {
-    const onKey = (e) => {
-      const typing = e.target.closest?.('input, textarea, [role="slider"], [role="combobox"], [role="listbox"], [role="tablist"]');
-      if (e.key === "Escape") { setSearch(""); document.activeElement?.blur(); setWhatif(null); setView("patient"); }
-      else if (typing) { if (e.target.id === "search" && e.key === "Enter" && shown[0]) open(shown[0].id); }
-      else if (e.key === "/") { e.preventDefault(); setView("patient"); document.getElementById("search")?.focus(); }
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        if (!shown.length) return;
-        const at = shown.findIndex((r) => r.id === id);
-        open(shown[at < 0 ? 0 : Math.min(shown.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))].id);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  });
-
-  const runWhatif = (apply) => {
-    clearTimeout(timer.current);
-    const seq = ++whatifSeq.current;
-    if (!apply) return setWhatif(null);
-    const base = whatif || { record: data.c.record, risk: data.c.risk, injury_or_attack: data.c.injury_or_attack, build_up: data.c.build_up, explanation: data.explanation };
-    const record = structuredClone(base.record);
-    apply(record);
-    setWhatif({ ...base, record });
-    timer.current = setTimeout(async () => {
-      try {
-        const [out, explanation] = await Promise.all([api("/predict", record), api("/explain", record)]);
-        if (seq === whatifSeq.current) setWhatif({ record, risk: out, injury_or_attack: out.injury_or_attack, build_up: out.build_up, explanation });
-      } catch (e) { setError(e.message); }
-    }, 250);
+  // Something in the inbox has finished.
+  events.current = (j, board) => {
+    const at = here.current;
+    const name = j.label || "The new patient";
+    if (j.status === "error") { if (at.kind === "job" && at.id === j.id) return; return say(`${j.label || j.source}: ${j.error}`); }
+    if (at.kind === "job" && at.id === j.id) return setTimeout(() => here.current.id === j.id && open(j.case_id), Math.max(0, READ_TIME - (Date.now() - began.current)));
+    if (j.kind === "result" && at.id === j.case_id) { setScreen("retest"); return window.scrollTo({ top: 0, behavior: "instant" }); }
+    say(j.kind === "result" ? `New result for ${name}.` : `${name}'s record is ready.`, board.some((r) => r.id === j.case_id) ? j.case_id : undefined);
   };
 
-  if (!setup) return <p className="p-6">{error || "Starting."}</p>;
+  const run = useCallback(async (work) => {
+    setBusy(true);
+    try { await work(); await tick(true); return true; } catch (e) { say(e.message); return false; } finally { setBusy(false); }
+  }, [say, tick]);
 
-  const c = data?.c;
-  const shownView = whatif || (c && { record: c.record, risk: c.risk, injury_or_attack: c.injury_or_attack, build_up: c.build_up, explanation: data.explanation });
+  // Records go into the inbox. We follow the first one while it's read.
+  const send = useCallback((path, body) => run(async () => {
+    began.current = Date.now();
+    const got = [await api(path, body, "POST")].flat();
+    const first = got.find((j) => j.kind === "record" && j.status === "reading");
+    const bad = got.find((j) => j.status === "error");
+    if (first) { got.forEach((j) => seen.current?.set(j.id, "reading")); setJobs((old) => [...old, ...got]); go({ kind: "job", id: first.id }); }
+    else if (bad) say(`${bad.source}: ${bad.error}`);
+  }), [go, run, say]);
+  const addFiles = useCallback((files) => {
+    if (!files?.length) return;
+    const form = new FormData();
+    [...files].forEach((f) => form.append("files", f));
+    send("/inbox", form);
+  }, [send]);
+
+  useEffect(() => {
+    Promise.all([api("/ui/options"), api("/model/info"), api("/guidelines"), tick()])
+      .then(([options, info, guidelines]) => setSetup({ options, info, guidelines })).catch((e) => say(e.message));
+  }, [say, tick]);
+
+  const c = place.kind === "case" ? data?.c : null;
+  const working = jobs.some((j) => j.status === "reading") || c?.fit?.status === "loading";
+  useEffect(() => {
+    let lost = false;
+    const t = setInterval(() => tick().then(() => { lost = false; }, () => { if (!lost) say("Lost contact with the server."); lost = true; }), working ? 400 : 1500);
+    return () => clearInterval(t);
+  }, [working, tick, say]);
+  useEffect(() => { if (place.kind === "log") api("/overrides").then(setLog); }, [place, rows]);
+
+  // Files can be dropped anywhere.
+  useEffect(() => {
+    const has = (e) => e.dataTransfer?.types?.includes("Files");
+    const onOver = (e) => { if (has(e)) { e.preventDefault(); setOver(true); } };
+    const onLeave = (e) => { if (!e.relatedTarget) setOver(false); };
+    const onDrop = (e) => { if (has(e)) { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); } };
+    window.addEventListener("dragover", onOver); window.addEventListener("dragleave", onLeave); window.addEventListener("drop", onDrop);
+    return () => { window.removeEventListener("dragover", onOver); window.removeEventListener("dragleave", onLeave); window.removeEventListener("drop", onDrop); };
+  }, [addFiles]);
+
+  if (!setup) return <p className="p-6 text-muted-foreground">{notices.at(-1)?.text || "Starting."}</p>;
+
+  const row = c && rows.find((r) => r.id === c.id);
   const broken = c?.watches.filter((w) => ["broken", "overdue"].includes(w.status) && !w.decision && w.at_stake?.matters) || [];
-  const trop = c && troponins(c.record).at(-1);
+  const job = place.kind === "job" && jobs.find((j) => j.id === place.id);
+  const next = rows.find((r) => r.id !== place.id && (["record", "assess", "decide"].includes(r.step) || (r.step === "retest" && r.unresolved)));
+  const goTo = (step) => { setScreen(step); window.scrollTo({ top: 0, behavior: "instant" }); };
+  const tier = c && shownTier(c.risk.tier, troponins(c.record).length > 0);
+  const shared = { c, run, busy, broken, setup, goTo };
+
+  const fixRecord = () => go({ kind: "form", fix: { id: c.id, label: c.label, note: c.note, record: c.record, evidence: c.evidence, problems: c.problems, spans: data.highlights } });
+  const formDone = (from) => async (id) => {
+    if (from) await api(`/cases/${from}`, null, "DELETE").catch(() => {});
+    await open(id);
+  };
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-4 border-b bg-card px-5 py-2.5">
-        <h1 className="text-lg font-bold">ED heart attack risk</h1>
-        <Tabs value={view} onValueChange={setView}>
-          <TabsList><TabsTrigger value="patient">Patients</TabsTrigger><TabsTrigger value="log">Override log</TabsTrigger><TabsTrigger value="report">Learning report</TabsTrigger></TabsList>
-        </Tabs>
-        {view === "patient" && c && (
-          <p className="text-sm"><b className="text-base">{c.label}</b>, {num(c.record.age)} {c.record.sex}. {c.record.comorbidities.join(", ") || "No conditions recorded"}. {trop ? `Troponin ${num(trop.value)} ng/L at ${num(trop.hours)} h` : "No troponin"}</p>
-        )}
-        <div className="ml-auto flex items-center gap-4">
-          <Label className="flex items-center gap-2"><Switch checked={llm} onCheckedChange={setLlm} />Note reading (Cohere)</Label>
-          <Button onClick={() => setView("new")}>New patient</Button>
-        </div>
-      </header>
+    <div className="flex min-h-screen">
+      <Sidebar rows={rows} jobs={jobs} place={place} go={go} open={open} show={menu} close={() => setMenu(false)}
+        dismiss={(id) => run(() => api(`/inbox/${id}`, null, "DELETE"))} />
 
-      <main className="mx-auto max-w-[1880px] space-y-4 p-4">
-        {error && (
-          <Alert className="border-foreground">
-            <AlertDescription className="flex items-center justify-between gap-4">{error}<Button size="sm" variant="outline" onClick={() => setError("")}>Dismiss</Button></AlertDescription>
-          </Alert>
-        )}
-
-        {view === "new" && <Intake options={setup.options} llm={llm} run={run} done={open} />}
-        {view === "log" && <OverrideLog log={log} />}
-        {view === "report" && <LearningReport log={log} llm={llm} run={run} />}
-
-        {view === "patient" && (
-          <>
-            {broken.length > 0 && !whatif && (
-              <Alert className="border-2 border-foreground" data-testid="broken">
-                <AlertTitle className="text-lg">What was written no longer holds</AlertTitle>
-                <AlertDescription className="text-foreground">
-                  {[...new Set(broken.map((w) => w.fact))].map((f) => <p key={f} className="font-semibold">{f}</p>)}
-                  {broken.map((w) => (
-                    <div key={w.id} className="mt-1 flex flex-wrap items-center gap-2">
-                      <span>{w.author} at {num(w.hours)} h: "{w.quote}"</span>
-                      {["stand_by", "revise"].map((d) => <Button key={d} size="sm" variant="outline" onClick={() => run(() => api(`/cases/${c.id}/watches/${w.id}/decision`, { decision: d }))}>{d === "revise" ? "I will revise" : "Stand by it"}</Button>)}
-                    </div>
-                  ))}
-                </AlertDescription>
-              </Alert>
-            )}
-            {c ? (
-              <div key={c.id} className="space-y-4">
-                <div className="grid items-start gap-4 xl:grid-cols-[26rem_1fr]">
-                  <RiskCard c={c} view={shownView} whatif={!!whatif} guidelines={setup.guidelines} run={run} />
-                  <DecisionTree view={shownView} />
-                </div>
-                <div className="grid items-start gap-4 xl:grid-cols-2">
-                  <Contributions explanation={shownView.explanation} />
-                  <Workbench c={c} view={shownView} whatif={whatif} highlights={data.highlights} info={setup.info} units={setup.options.units} llm={llm} run={run} runWhatif={runWhatif} />
-                </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {c ? (
+          <header className="sticky top-0 z-20 border-b bg-background">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4 sm:px-8">
+              <Button variant="ghost" size="icon" className="-ml-2 lg:hidden" aria-label="Patients" onClick={() => setMenu(true)}><Menu /></Button>
+              <div className="min-w-0 flex-1">
+                <h1 className="truncate text-xl font-medium tracking-tight">{c.label}</h1>
+                <p className="truncate text-sm text-muted-foreground">{[`${num(c.record.age)}, ${c.record.sex === "M" ? "male" : "female"}`, ...c.record.admission_reasons].join(" · ")}</p>
               </div>
-            ) : (
-              <div className="flex items-center gap-3 rounded-lg border bg-card p-6">
-                <span>{id ? "Loading patient." : rows.length ? "Choose a patient below." : "No patients yet."}</span>
-                {!rows.length && <Button variant="outline" onClick={() => run(async () => open((await api("/examples/arrival", null, "POST")).id))}>Load example patient</Button>}
-              </div>
-            )}
-            <PatientColumns rows={shown} selected={id} search={search} setSearch={setSearch} open={open} />
-          </>
+              <button className="flex items-center gap-3 rounded-full py-1 pr-1 pl-4 transition-colors hover:bg-white/5" onClick={() => setDetails(true)}>
+                <span data-testid="header-risk" className="text-2xl font-semibold tracking-tight"><Count value={c.risk.probability} format={pct} /></span>
+                <TierBadge tier={tier} className="max-sm:hidden" />
+                <span className="rounded-full bg-white/10 px-3 py-1.5 text-sm max-sm:hidden">Why?</span>
+              </button>
+            </div>
+            <Stepper at={screen} reached={row?.step || "record"} go={goTo} />
+          </header>
+        ) : (
+          <div className="p-4 lg:hidden"><Button variant="ghost" size="icon" aria-label="Patients" onClick={() => setMenu(true)}><Menu /></Button></div>
         )}
-      </main>
+
+        {/* No fade-out: the last patient's buttons must be gone the moment another is opened. */}
+          <motion.main key={place.kind + (place.id || "") + (c ? screen : "")} className="flex flex-1 flex-col"
+            initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.12 }}>
+            {place.kind === "home" && <Home addFiles={addFiles} send={send} busy={busy} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
+            {place.kind === "job" && <Reading job={job} byHand={(text) => go({ kind: "form", fix: { note: text } })} />}
+            {place.kind === "form" && <div className="mx-auto w-full max-w-6xl p-5 sm:p-8"><Intake options={setup.options} llm={setup.options.llm_key} run={run} done={formDone(place.fix?.id)} start={place.fix} /></div>}
+            {place.kind === "log" && <div className="mx-auto w-full max-w-5xl space-y-5 p-5 sm:p-8"><OverrideLog log={log} /><LearningReport log={log} llm={setup.options.llm_key} run={run} /></div>}
+            {place.kind === "case" && !c && <p className="p-8 text-muted-foreground">Opening.</p>}
+            {c && screen === "record" && <Record {...shared} highlights={data.highlights} fix={fixRecord} />}
+            {c && screen === "assess" && <Assess {...shared} explanation={data.explanation} />}
+            {c && screen === "retest" && <Retest {...shared} send={send} />}
+            {c && screen === "decide" && <Decide {...shared} next={next} open={open} home={() => go(HOME)} />}
+          </motion.main>
+      </div>
+
+      {c && <Details show={details} close={() => setDetails(false)} c={c} explanation={data.explanation} setup={setup} run={run} />}
+
+      <div className="fixed right-5 bottom-24 z-50 flex w-80 flex-col gap-2" aria-live="polite">
+        <AnimatePresence>
+          {notices.map((n) => (
+            <motion.div key={n.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+              className="flex items-center gap-3 rounded-2xl border border-white/10 bg-popover p-4 text-sm shadow-lg">
+              <span className="flex-1">{n.text}</span>
+              {n.caseId && <Button size="sm" onClick={() => { setNotices((o) => o.filter((x) => x.id !== n.id)); open(n.caseId); }}>Open</Button>}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
+      {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/90 text-3xl font-medium tracking-tight"><span className="flex items-center gap-4"><HeartPulse className="size-8" />Drop to add</span></div>}
     </div>
   );
 }
+
+export { STEPS };

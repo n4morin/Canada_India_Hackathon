@@ -1,17 +1,24 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.6rem;
-  --background: #f4f5f7; --foreground: #101418; --card: #ffffff; --card-foreground: #101418;
-  --popover: #ffffff; --popover-foreground: #101418; --primary: #14365c; --primary-foreground: #ffffff;
-  --secondary: #eceef2; --secondary-foreground: #101418; --muted: #eceef2; --muted-foreground: #4b5560;
-  --accent: #e6ebf2; --accent-foreground: #101418; --destructive: #101418; --border: #d5dae1; --input: #b9c1cb; --ring: #1d63d1;
+  color-scheme: dark;
+  --radius: 0.9rem;
+  --background: #0c0c0d; --foreground: #f2f2f3; --card: #19191a; --card-foreground: #f2f2f3;
+  --popover: #242426; --popover-foreground: #f2f2f3; --primary: #ededee; --primary-foreground: #111112;
+  --secondary: #2a2a2c; --secondary-foreground: #f2f2f3; --muted: #262628; --muted-foreground: #9d9da4;
+  --accent: #2c2c2f; --accent-foreground: #f2f2f3; --destructive: #f2f2f3;
+  --border: rgb(255 255 255 / 0.08); --input: rgb(255 255 255 / 0.14); --ring: rgb(255 255 255 / 0.35);
   /* Red, amber and green mean risk and nothing else. */
-  --clear: #0b6b3a; --clear-soft: #e2f3e9; --observe: #8a5300; --observe-soft: #fdf0d2; --act: #a8101c; --act-soft: #fde5e7;
+  --clear: #3ddc97; --clear-soft: rgb(61 220 151 / 0.14); --observe: #f5b942; --observe-soft: rgb(245 185 66 / 0.14);
+  --act: #ff5c6c; --act-soft: rgb(255 92 108 / 0.15);
 }
 
 @theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background); --color-foreground: var(--foreground);
   --color-card: var(--card); --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
@@ -29,5 +36,19 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   body { @apply bg-background text-foreground text-base antialiased; }
+  html { scrollbar-gutter: stable; }
   button:not(:disabled), [role="button"] { cursor: pointer; }
+  ::selection { background: rgb(255 255 255 / 0.2); }
+}
+
+/* Words in a patient's record that we used */
+.found { color: inherit; border-radius: 4px; padding: 0 2px; margin: 0 -2px; box-decoration-break: clone; background: linear-gradient(rgb(255 255 255 / 0.15) 0 0) no-repeat 0 0 / 0% 100%; animation: sweep 0.25s ease-out forwards; }
+
+/* Sentences in the doctor's note */
+.watched { background: none; color: inherit; text-decoration: underline dotted rgb(255 255 255 / 0.28); text-underline-offset: 5px; }
+.broken { color: #ffdfe3; border-radius: 5px; padding: 1px 3px; margin: 0 -3px; box-decoration-break: clone; background: linear-gradient(color-mix(in oklab, var(--act) 38%, transparent) 0 0) no-repeat 0 0 / 0% 100%; animation: sweep 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+@keyframes sweep { to { background-size: 100% 100%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .broken, .found { animation-duration: 1ms; animation-delay: 0s !important; }
 }

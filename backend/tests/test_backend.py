@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 BACK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACK))
 import diagnostic_timeout  # noqa: E402
+import fit  # noqa: E402
 import llm  # noqa: E402
 import main  # noqa: E402
 import reading  # noqa: E402
@@ -52,6 +53,14 @@ def api(monkeypatch):
         for agent_schema, reply in TIMEOUT_REPLIES:
             if schema is agent_schema:
                 return copy.deepcopy(reply)
+        if schema is fit.FINDINGS_SCHEMA:  # the last four must be dropped: normal, denied, invented, and troponin belongs to the rules
+            return {"abnormal": ["profuse sweating", "Heart rate 98", "chest pain", "crushing headache", "High-sensitivity troponin I"]}
+        if schema is fit.DIAGNOSES_SCHEMA:
+            return {"main_diagnosis": "Heart failure", "main_quote": "likely new heart failure", "main_kind": "acute", "main_can_injure_heart": True,
+                    "others": [{"name": "Kidney disease", "kind": "long_standing", "can_injure_heart": True}, {"name": "Heart attack", "kind": "acute", "can_injure_heart": True}]}
+        if schema is fit.VERDICT_SCHEMA:
+            n = lambda text: next(int(l.split(".")[0]) for l in user.splitlines() if text in l)  # noqa: E731
+            return {"explained": [n("sweating")], "possible": [n("Inverted T")], "not_explained": [{"finding": n("Pathological Q"), "why": "No scar"}, {"finding": 99, "why": "x"}]}
         return {"assumptions": [{"quote": q, "check": c, "due_hours": d} for q, c, d in FOUND]}
     monkeypatch.setattr(llm, "ask_json", fake)
     main.CASES.clear()
@@ -326,3 +335,62 @@ def test_repeated_evidence_is_kept_once():
     sources = {"note": "JVP not elevated.", "doctor notes": "", "results": ""}
     same = {"quote": "JVP not elevated.", "risk_factor": ""}
     assert diagnostic_timeout._checked_unique([same, same, same], sources, []) == [{"quote": "JVP not elevated.", "source": "note"}]
+
+
+# ---- What doesn't fit? ----
+def fits(case, name):
+    d = next(d for d in case["fit"]["diagnoses"] if d["name"] == name)
+    return {f["text"]: d["fits"][f["id"]]["fit"] for f in case["fit"]["findings"]}
+
+
+def test_fit_starts_when_the_doctor_writes(api):
+    c = api.post("/cases", json={"label": "Mr. Shah", "note": NOTE0}).json()
+    assert c["fit"] is None
+    case = api.get(f"/cases/{start(api)}").json()
+    assert case["fit"]["status"] == "ready"
+    assert [d["name"] for d in case["fit"]["diagnoses"]] == ["Heart failure", "Heart attack", "Kidney disease"]  # no second heart attack
+    assert [d["yours"] for d in case["fit"]["diagnoses"]] == [True, False, False]
+
+
+def test_fit_keeps_only_real_abnormal_findings(api):
+    texts = [f["text"] for f in api.get(f"/cases/{start(api)}").json()["fit"]["findings"]]
+    assert texts == ["Profuse sweating", "Inverted T waves", "Pathological Q waves", "Troponin 185"]
+
+
+def test_fit_uses_rules_for_troponin(api):
+    cid = start(api)
+    case = result(api, cid, 3, **trop(342))["case"]
+    moving = "Troponin rising from 185 to 342"
+    assert fits(case, "Heart attack")[moving] == "explained"
+    assert fits(case, "Heart failure")[moving] == "possible"
+    assert fits(case, "Kidney disease")[moving] == "not_explained"  # long-standing causes don't change
+    assert fits(case, "Heart failure")["Pathological Q waves"] == "not_explained"
+    assert fits(case, "Heart attack")["Pathological Q waves"] == "explained"  # by definition, whatever the LLM says
+
+
+def test_fit_troponin_not_changing(api):
+    case = result(api, start(api), 3, **trop(190))["case"]
+    assert not any("rising" in f["text"] for f in case["fit"]["findings"])
+
+
+def test_fit_failure_is_shown_not_raised(api, monkeypatch):
+    cid = start(api)
+
+    def down(*_):
+        raise llm.LLMError("Cohere is down")
+    monkeypatch.setattr(fit.llm, "ask_json", down)
+    main._load_fit(main.CASES[cid], main.CASES[cid]["fit_wanted"])
+    assert api.get(f"/cases/{cid}").json()["fit"]["status"] == "error"
+
+
+def test_one_odd_answer_is_outvoted():
+    votes = [{"a": ["explained", ""]}, {"a": ["not_explained", "odd"]}, {"a": ["explained", ""]}]
+    assert fit._verdicts({"kind": "acute"}, votes)["a"][0] == "explained"
+
+
+@pytest.mark.parametrize("name, kind", [("Heart attack", "acute"), ("NSTEMI", "acute"), ("Cardiac event", "heart_attack")])
+def test_heart_attack_is_listed_once(monkeypatch, name, kind):
+    reply = {"main_diagnosis": name, "main_quote": "I think so.", "main_kind": kind, "main_can_injure_heart": True, "others": []}
+    monkeypatch.setattr(llm, "ask_json", lambda *_: reply)
+    got = fit.read_diagnoses("I think so.", "")
+    assert [(d["name"], d["kind"], d["yours"]) for d in got] == [("Heart attack", "heart_attack", True)]

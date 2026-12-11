@@ -17,3 +17,6 @@ backend/artifacts/llm_cache/
 # Local vector store and run logs
 .chroma_db/
 logs/
+
+# Patient records dropped in for reading
+Building/inbox/

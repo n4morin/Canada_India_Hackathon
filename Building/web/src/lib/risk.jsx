@@ -19,7 +19,7 @@ export const troponins = (record) => record.labs.filter((l) => l.test === "tropo
 export function TierBadge({ tier, className }) {
   const t = TIERS[tier];
   return (
-    <Badge variant="outline" className={cn("gap-1.5 border-transparent text-sm font-bold", t.soft, t.text, className)}>
+    <Badge variant="outline" className={cn("gap-1.5 border-transparent text-sm font-medium", t.soft, t.text, className)}>
       <span aria-hidden="true">{t.mark}</span>
       {t.label}
     </Badge>

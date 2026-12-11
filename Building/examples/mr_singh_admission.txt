@@ -1,0 +1,45 @@
+HOSPITAL ADMISSION NOTE
+
+Patient: Mr. Singh
+Age: 71 years
+Sex: Male
+Reason for admission: Shortness of breath and leg swelling
+
+History
+One week of worsening shortness of breath and leg swelling. Sleeps on three pillows. Denies chest pain and sweating.
+
+Past medical history
+Congestive heart failure
+Chronic kidney disease
+Hypertension
+
+Home medications
+Furosemide 40 mg daily
+Ramipril 5 mg daily
+Bisoprolol 2.5 mg daily
+
+Allergies: None known
+
+Vital signs
+Blood pressure 152/88 mmHg
+Heart rate 84 beats/min
+Respiratory rate 22 breaths/min
+Temperature 36.6 C
+SpO2 93% on room air
+
+Examination
+JVP elevated. Bilateral crackles. Pitting edema to the knees.
+
+Bloods
+Haemoglobin 109 g/L
+White blood cell count 7.8 x 10^9/L
+Sodium 134 mmol/L
+Potassium 4.9 mmol/L
+Creatinine 171 umol/L
+Urea 14.2 mmol/L
+Glucose 6.8 mmol/L
+High-sensitivity troponin I 52 ng/L
+
+ECG: Normal sinus rhythm. No ST-segment changes. T waves and Q waves normal.
+
+Chest X-ray: Pulmonary congestion with small bilateral pleural effusions.
