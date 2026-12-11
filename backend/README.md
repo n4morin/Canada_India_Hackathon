@@ -104,6 +104,26 @@ Each suggestion names the medicine (his own home drug when he takes one, e.g. Bi
 
 No doses, no orders, and everything is labelled `DRAFT – requires clinician approval`.
 
+### Example: Mr. Shah (synthetic demo case)
+
+What the endpoint returns for him today. All rows are cited except the last, which says what is missing.
+
+| Action | Medicine | Why (his risk factors) |
+|---|---|---|
+| Give | Aspirin loading dose | Heart-attack troponin pattern. Give it even though he takes daily aspirin |
+| Hold off until PCI | Ticagrelor or prasugrel (not clopidogrel) | No pretreatment before angiography; high bleeding risk. Rule out prior stroke/TIA before prasugrel |
+| Continue | Pantoprazole | High bleeding risk: plan a shorter dual antiplatelet course, radial access |
+| Give | Unfractionated heparin | Early angiography expected. Creatinine clearance about 47 if enoxaparin or fondaparinux is used instead |
+| Continue | Metformin | eGFR 34 is above the hold threshold of 30. Pause if acute kidney injury develops |
+| Pause | Empagliflozin | Acute illness and fasting: check ketones even if glucose is normal |
+| Continue | Semaglutide | Tell the sedation team: food may still be in his stomach |
+| Continue | Perindopril and indapamide | Stopping them does not protect the kidneys. Cautious IV fluids because of heart-failure signs |
+| Hold off | Bisoprolol | Do not increase. Pause if blood pressure falls or heart failure worsens |
+| Continue | Insulin | Glucose 12.4: correction insulin, watch for low glucose while fasting |
+| Continue | Atorvastatin | His current dose already counts as high intensity |
+| Continue | Perindopril | ACE inhibitor recommended with his diabetes and kidney disease |
+| Cannot assess | Spironolactone or eplerenone | Needs LVEF from an echocardiogram |
+
 ## Tests
 
 `python -m pytest -q` runs everything offline. `tests/test_models_used.py` runs a whole case with Cohere replaced at its lowest level and checks that each model is really called for its job: Command A+ for reading and the debate, North for the guideline questions and judge, Embed, Rerank, Exa, and Parse in the library builder. With `RUN_LIVE_MODELS=1`, `tests/test_live_models.py` makes one real call to each of them on your keys.

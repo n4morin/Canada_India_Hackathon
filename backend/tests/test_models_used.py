@@ -19,6 +19,7 @@ BACK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACK))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diagnostic_timeout  # noqa: E402
+import fit  # noqa: E402
 import guideline_check  # noqa: E402
 import llm  # noqa: E402
 import main  # noqa: E402
@@ -42,6 +43,14 @@ def _json_reply(schema, user):
         return copy.deepcopy(FULL if "342" in user else ARRIVAL)
     if schema is reading.FINDINGS_SCHEMA:
         return {"findings": [{"category": "medication", "quote": "Metformin"}]}
+    if schema is fit.FINDINGS_SCHEMA:
+        return {"abnormal": ["profuse sweating", "Mild bibasilar inspiratory crackles", "Mild pulmonary vascular congestion"]}
+    if schema is fit.DIAGNOSES_SCHEMA:
+        return {"main_diagnosis": "Heart failure", "main_quote": "likely new heart failure", "main_kind": "acute",
+                "main_can_injure_heart": True,
+                "others": [{"name": "Kidney disease", "kind": "long_standing", "can_injure_heart": True}]}
+    if schema is fit.VERDICT_SCHEMA:
+        return {"explained": [1], "possible": [], "not_explained": []}
     if schema is reading.ASSUMPTION_SCHEMA:
         return {"assumptions": [{"quote": q, "check": c, "due_hours": d} for q, c, d in FOUND]}
     if schema is guideline_check.QUERY_SCHEMA:
@@ -120,9 +129,9 @@ def test_command_a_plus_does_the_reasoning_and_north_the_quick_calls(calls):
     alert, medications = _run_whole_case()
     heavy = sum(1 for _, m in calls if m == llm.MODEL)
     quick = sum(1 for _, m in calls if m == llm.FAST_MODEL)
-    # Command A+, 6 calls: the note's facts, its findings, the doctor's assumptions, then the advocate,
-    # challenger and judge. The 3 h troponin arrives as a result, so the note isn't read again.
-    assert heavy == 6
+    # Command A+ reads facts, note findings, and the doctor's assumptions; it also runs the fit
+    # workflow (abnormal findings, diagnoses, and 3 votes per diagnosis) and the three timeout agents.
+    assert heavy == 17
     # North: one question-writing call per guideline check (timeout, medications), then one judge call
     # for every statement checked.
     timeout_statements = len(alert["diagnostic_timeout"]["guideline_check"]["items"])

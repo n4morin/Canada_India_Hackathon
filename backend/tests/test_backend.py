@@ -293,7 +293,7 @@ def test_alert_comes_with_a_diagnostic_timeout(api):
     cid = start(api)
     out = result(api, cid, 3, **trop(342))
     t = out["alert"]["diagnostic_timeout"]
-    assert t["label"] == "DRAFT â€“ requires clinician approval"
+    assert t["label"] == diagnostic_timeout.LABEL
     # the number comes from the model, not the agents
     assert t["model"]["probability"] == out["case"]["risk"]["probability"]
     claims = [p["claim"] for p in t["for_heart_attack"]]
