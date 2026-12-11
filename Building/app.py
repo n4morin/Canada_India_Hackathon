@@ -38,7 +38,7 @@ def load_env_file(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("'").strip('"'))
 
 
-load_env_file(BASE_DIR / ".env")
+load_env_file(BASE_DIR.parent / "backend" / ".env")
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
@@ -201,7 +201,7 @@ def download_markdown(file_id):
 init_db()
 
 if __name__ == "__main__":
-    if not os.environ.get("COHERE_API_KEY"):
+    if not (os.environ.get("CO_API_KEY") or os.environ.get("COHERE_API_KEY")):
         app.logger.warning(
             "COHERE_API_KEY is not set - intake submissions will fail until it is configured."
         )

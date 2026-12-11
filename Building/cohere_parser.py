@@ -34,16 +34,16 @@ def parse_model() -> str:
 def _api_key() -> str:
     """Return the configured Cohere API key.
 
-    Reads COHERE_API_KEY from the environment (app.py loads Building/.env into
+    Reads the Cohere key from the environment (app.py loads backend/.env into
     the environment at startup). Raises a CohereParseError with setup advice if
     no key is configured, so intake submissions fail with a clear message
     instead of a confusing API error.
     """
-    key = os.environ.get("COHERE_API_KEY", "").strip()
+    key = (os.environ.get("CO_API_KEY") or os.environ.get("COHERE_API_KEY") or "").strip()
     if not key:
         raise CohereParseError(
-            "COHERE_API_KEY is not configured. Set it as an environment "
-            "variable or in Building/.env and restart the app."
+            "The Cohere key is not configured. Set CO_API_KEY in backend/.env "
+            "and restart the app."
         )
     return key
 
