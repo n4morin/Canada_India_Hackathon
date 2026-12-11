@@ -177,7 +177,7 @@ export default function App() {
         {/* No fade-out: the last patient's buttons must be gone the moment another is opened. */}
           <motion.main key={place.kind + (place.id || "") + (c ? screen : "")} className="flex flex-1 flex-col"
             initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.12 }}>
-            {place.kind === "home" && <Home addFiles={addFiles} send={send} busy={busy} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
+            {place.kind === "home" && <Home send={send} busy={busy} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
             {place.kind === "job" && <Reading job={job} byHand={(text) => go({ kind: "form", fix: { note: text } })} />}
             {place.kind === "form" && <div className="mx-auto w-full max-w-6xl p-5 sm:p-8"><Intake options={setup.options} llm={setup.options.llm_key} run={run} done={formDone(place.fix?.id)} start={place.fix} /></div>}
             {place.kind === "log" && <div className="mx-auto w-full max-w-5xl space-y-5 p-5 sm:p-8"><OverrideLog log={log} /><LearningReport log={log} llm={setup.options.llm_key} run={run} /></div>}

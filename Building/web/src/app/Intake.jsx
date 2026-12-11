@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { Camera, FileText } from "lucide-react";
+import { Camera, FileText, LoaderCircle } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -54,25 +54,45 @@ export default function Intake({ options, llm, run, done, start }) {
   const [form, setForm] = useState(() => toForm(start?.record || null));
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const docs = useRef(null);
   const photos = useRef(null);
 
   const change = (apply) => setForm((old) => { const next = structuredClone(old); apply(next); return next; });
   const missing = (value) => read && !value && <Badge variant="outline" className="mt-1 text-muted-foreground">not in document</Badge>;
 
+  // Picking files only lists them; nothing is sent until "Scan files".
   const addFiles = (list) => {
     const picked = [...list]; // copy now: the file input is cleared right after
-    return run(async () => {
-      const data = new FormData();
-      picked.forEach((f) => data.append("files", f));
-      const results = await api("/documents/text", data);
-      setFiles((old) => [...old, ...results.map((r, i) => ({ ...r, preview: picked[i].type.startsWith("image/") ? URL.createObjectURL(picked[i]) : null }))]);
-      const text = results.filter((r) => r.status === "ok").map((r) => r.text);
-      if (text.length) setNote((old) => [old, ...text].filter(Boolean).join("\n\n"));
-      setRead(null);
-    });
+    if (!picked.length) return;
+    setFiles((old) => [...old, ...picked.map((f) => (
+      { id: crypto.randomUUID(), name: f.name, file: f, status: "added", error: null, text: "", preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : null }))]);
   };
   const choose = (e) => { addFiles(e.target.files); e.target.value = ""; };
+
+  // Read every file that has been added but not yet scanned, in one request.
+  const scan = async () => {
+    const queued = files.filter((f) => f.status === "added");
+    if (!queued.length) return;
+    const ids = queued.map((f) => f.id); // rows are replaced by setFiles, so match by id
+    setScanning(true);
+    setFiles((old) => old.map((f) => (ids.includes(f.id) ? { ...f, status: "reading" } : f)));
+    await run(async () => {
+      const data = new FormData();
+      queued.forEach((f) => data.append("files", f.file));
+      const results = await api("/documents/text", data);
+      setFiles((old) => old.map((f) => {
+        const at = ids.indexOf(f.id);
+        return at < 0 ? f : { ...f, status: results[at].status, error: results[at].error, text: results[at].text };
+      }));
+      const text = results.filter((r) => r.status === "ok").map((r) => r.text);
+      if (text.length) {
+        setNote((old) => [old, ...text].filter(Boolean).join("\n\n"));
+        setRead(null); // the note changed, so an earlier read no longer matches it
+      }
+    });
+    setScanning(false);
+  };
 
   const readNote = async () => {
     setBusy(true);
@@ -105,11 +125,11 @@ export default function Intake({ options, llm, run, done, start }) {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <Card>
-        <CardHeader><CardTitle>Add the admission note</CardTitle><CardDescription>PDF, photo, DOCX or TXT. Use synthetic notes only.</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Add the admission note</CardTitle><CardDescription>PDF, photo, DOCX or TXT. Add the files, then press Scan. Use synthetic notes only.</CardDescription></CardHeader>
         <CardContent className="space-y-3">
           <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); }}
-            className={cn("flex flex-col items-center gap-3 rounded-3xl border border-dashed border-white/25 p-8 transition-colors", over && "border-primary bg-accent")}>
+            className={cn("relative flex flex-col items-center gap-3 rounded-3xl border border-dashed border-white/25 p-8 transition-colors", over && "border-primary bg-accent")}>
             <p>Drop files here</p>
             <div className="flex gap-3">
               <Button variant="outline" onClick={() => docs.current.click()}><FileText />PDF or document</Button>
@@ -117,13 +137,34 @@ export default function Intake({ options, llm, run, done, start }) {
             </div>
             <input ref={docs} data-testid="docs" type="file" multiple hidden accept=".pdf,.docx,.txt,.md" onChange={choose} />
             <input ref={photos} data-testid="photos" type="file" multiple hidden accept="image/png,image/jpeg,image/webp" capture="environment" onChange={choose} />
+            {scanning && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-3xl bg-background/75 backdrop-blur-sm" data-testid="scan-spinner">
+                <LoaderCircle className="size-6 animate-spin" />Reading files…
+              </div>
+            )}
           </div>
-          {files.map((f, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              {f.preview ? <img src={f.preview} alt={f.name} className="size-14 rounded object-cover" /> : <FileText className="size-6" />}
-              <div><b>{f.name}</b><p className="text-muted-foreground">{f.status === "ok" ? "Text read" : f.error}</p></div>
+          {files.length > 0 && (
+            <div className="space-y-2">
+              {files.map((f, i) => (
+                <div key={i} className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3 text-sm" data-testid="file-row">
+                  {f.preview ? <img src={f.preview} alt={f.name} className="size-14 rounded object-cover" /> : <FileText className="size-6" />}
+                  <div><b>{f.name}</b>
+                    <p className="text-muted-foreground">
+                      {f.status === "added" && "Added — not scanned yet"}
+                      {f.status === "reading" && "Scanning…"}
+                      {f.status === "ok" && "Text read"}
+                      {f.status === "error" && f.error}
+                    </p>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
+          {files.some((f) => f.status === "added") && (
+            <Button onClick={scan} disabled={scanning}>
+              Scan {files.filter((f) => f.status === "added").length} file{files.filter((f) => f.status === "added").length === 1 ? "" : "s"}
+            </Button>
+          )}
           <Textarea aria-label="Note text" rows={12} className="max-h-96 min-h-64" placeholder="Or paste the note here" value={note} onChange={(e) => { setNote(e.target.value); setRead(null); }} />
           <div className="flex items-center gap-3">
             <Button disabled={!llm || busy || note.trim().length < 20} onClick={readNote}>{busy ? "Reading note..." : "Read note"}</Button>
