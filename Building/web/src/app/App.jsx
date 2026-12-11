@@ -19,7 +19,7 @@ import Stepper, { STEPS } from "./Stepper";
 import Treat from "./Treat";
 
 const HOME = { kind: "home" };
-const READ_TIME = 1000; // show the note being read for at least this long
+const READ_TIME = 250; // long enough not to flicker
 
 // One place at a time: home, a record being read, a patient, the form, or the override log.
 export default function App() {
@@ -115,10 +115,8 @@ export default function App() {
 
   // So do pasted text and the example note: the check stage sits between every entry and the reading.
   const checkText = useCallback(async (text) => {
-    let docs = null;
-    await run(async () => { docs = await api("/check/texts", { items: [{ name: "Pasted text", text }] }, "POST"); });
-    if (docs?.length) { setCheckDocs(docs); go({ kind: "check" }); }
-  }, [go, run]);
+    setCheckDocs([{ name: "Pasted text", text, error: null }]); go({ kind: "check" });
+  }, [go]);
 
   const checkExample = useCallback(async (which) => {
     let docs = null;
@@ -204,7 +202,7 @@ export default function App() {
         )}
 
         {/* No fade-out: the last patient's buttons must be gone the moment another is opened. */}
-          <motion.main key={place.kind + (place.id || "") + (c ? screen : "")} className="flex flex-1 flex-col"
+          <motion.main key={["check", "job"].includes(place.kind) ? "reading" : place.kind + (place.id || "") + (c ? screen : "")} className="flex flex-1 flex-col"
             initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.12 }}>
             {place.kind === "home" && <Home busy={busy} check={checkFiles} checkText={checkText} checkExample={checkExample} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
             {place.kind === "job" && <Reading job={job} byHand={(text) => go({ kind: "form", fix: { note: text } })} />}

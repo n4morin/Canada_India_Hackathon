@@ -48,7 +48,7 @@ TIMEOUT_REPLIES = [
 @pytest.fixture()
 def api(monkeypatch):
     def fake(system, user, schema):
-        if schema is reading.FACTS_SCHEMA:
+        if schema in reading.FACTS_PARTS:
             return copy.deepcopy(FULL if "342" in user else ARRIVAL)
         if schema is reading.FINDINGS_SCHEMA:
             return {"findings": [{"category": "medication", "quote": "Metformin"}, {"category": "condition", "quote": "Gout"}]}  # Gout is invented

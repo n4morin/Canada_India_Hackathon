@@ -1,5 +1,6 @@
 """The two things the LLM reads: the admission note, and the doctor's own reasoning."""
 import re
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import llm
 from to_api import to_api_payload
@@ -79,6 +80,9 @@ FACTS_SCHEMA = _obj({
                  "rhythm": _pick(["Normal sinus", "Sinus tachycardia", "Sinus bradycardia", "Atrial fibrillation", "Not stated"]),
                  "conduction_abnormality": _pick(["LBBB", "RBBB", "Not stated"])}),
 })
+# The same facts, asked for in parts at the same time: one long answer takes about 10 seconds, three short ones about 4.
+FACTS_PARTS = [_obj({k: FACTS_SCHEMA["properties"][k] for k in part}) for part in (
+    ("age", "sex", "reason_for_admission", "main_reason_1", "main_reason_2", "conditions"), ("flags", "vitals", "ecg"), ("labs",))]
 FACTS_RULES = """You copy facts out of hospital notes into JSON. You never interpret, diagnose, calculate or convert.
 - Denied means no. "Denies chest pain" means chest_text is false.
 - Never guess. Leave a condition empty, a lab out, or an ECG detail "Not stated" if the note doesn't say.
@@ -170,13 +174,32 @@ def _to_patient(facts, note):
     return record, evidence, problems + more
 
 
+_POOL = ThreadPoolExecutor(max_workers=16)
+SLOW = 5  # seconds. Cohere usually answers within 4, but now and then takes far longer
+
+
+def _facts(ask):
+    """Every part at once. If one is slow, ask again and take whichever answer comes first."""
+    call = lambda part: _POOL.submit(llm.ask_json, FACTS_RULES, ask, part)  # noqa: E731
+    tries = [[call(part)] for part in FACTS_PARTS]
+    _, late = wait([t[0] for t in tries], timeout=SLOW)
+    for t, part in zip(tries, FACTS_PARTS):
+        if t[0] in late:
+            t.append(call(part))
+    out = {}
+    for t in tries:
+        done, _ = wait(t, return_when=FIRST_COMPLETED)
+        out.update(done.pop().result())
+    return out
+
+
 def read_note(note):
     """Admission note -> patient record for the model, with the words that back it up."""
     ask = "Generate a JSON record of this hospital note.\n\n<note>\n" + note + "\n</note>"
-    record, evidence, problems = _to_patient(llm.ask_json(FACTS_RULES, ask, FACTS_SCHEMA), note)
+    record, evidence, problems = _to_patient(_facts(ask), note)
     if problems:  # one chance to fix it, told exactly what was wrong
         retry = ask + "\n\nA previous attempt had these problems. Correct them:\n- " + "\n- ".join(problems)
-        record, evidence, problems = _to_patient(llm.ask_json(FACTS_RULES, retry, FACTS_SCHEMA), note)
+        record, evidence, problems = _to_patient(_facts(retry), note)
     if re.search(r"troponin[\s-]*t\b|\bhs-?c?tnt\b", note, re.I):
         if re.search(r"troponin[\s-]*i\b|\bhs-?c?tni\b", note, re.I):
             problems.append("The note gives both troponin T and troponin I. Check that only troponin I was used.")

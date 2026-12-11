@@ -47,21 +47,12 @@ The guideline library itself is built the same way:
 [`guidelines/build_library.py`](guidelines/build_library.py) reads guideline PDFs page by page
 with Cohere Parse and saves the passages the guideline check later searches.
 
-### 2. Check the spelling — medication names against RxNorm
+### 2. Check the spelling (no Cohere)
 
-Before anything is extracted, [`typos.py`](typos.py) runs on the parsed text — a typo in the
-text would otherwise become a typo in the record:
-
-1. **Cohere (Chat) copies out every medication name, exactly as written** — the prompt demands
-   verbatim copying, misspellings preserved ("asprin" stays "asprin").
-2. Code checks each name against **RxNorm** (the NLM's RxNav REST API — not Cohere). Only a
-   correction RxNorm itself vouches for is offered; unknown names are never flagged.
-3. The doctor accepts or dismisses each suggested fix, and extraction runs once, on the
-   corrected text.
-
-If Cohere is unreachable, no names are known, so nothing is flagged — the stage degrades
-silently instead of guessing. (If the LLM quietly corrects a misspelling while copying, a small
-fuzzy-match fallback in code still finds the near-miss word it must have come from.)
+Before anything is extracted, [`typos.py`](typos.py) compares each word with a list of common
+medicines ([`medicines.txt`](medicines.txt)). A word one or two letters away from one is shown as a
+possible typo. This takes milliseconds and works offline. Meanwhile Cohere starts reading the note
+(stage 3), so the two don't wait for each other.
 
 ### 3. Read the note — extraction into a patient record
 

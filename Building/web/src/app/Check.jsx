@@ -1,8 +1,10 @@
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
 import Doc from "./Doc";
+import { Reading } from "./Home";
 import { Screen } from "./Stepper";
 
 const cased = (suggestion, original) =>
@@ -18,14 +20,30 @@ const mentions = (name, text) => {
 
 // The stage between parsing and reading: the note as parsed, with medication names RxNorm doesn't
 // recognise marked in yellow. Corrections happen here, before anything is extracted.
-export default function Check({ docs, send, byHand, busy }) {
+export default function Check({ docs: files, send, byHand, busy }) {
   const [at, setAt] = useState(0);
   const [edits, setEdits] = useState({});   // name -> suggestion, applied everywhere it appears
   const [gone, setGone] = useState({});      // name -> true, dismissed
   const card = useRef(null);
 
+  // The spelling is checked while Cohere is already reading. If there's nothing to fix, carry straight on.
+  const [docs, setDocs] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const good = files.filter((d) => !d.error && (d.text || "").trim().length >= 20);
+    const done = (found) => {
+      if (!live) return;
+      const all = files.map((d) => ({ ...d, typos: found.find((x) => x.text === d.text)?.typos || [] }));
+      if (good.length && all.every((d) => !d.error && !d.typos.length)) send("/inbox/checked", { items: good.map((d) => ({ text: d.text, example: d.example || null })) });
+      else setDocs(all);
+    };
+    if (good.length) api("/check/texts", { items: good.map((d) => ({ name: d.name.slice(0, 120), text: d.text })) }).then(done, () => done([]));
+    else done([]);
+    return () => { live = false; };
+  }, [files]); // eslint-disable-line
+
   // What each doc looks like once the accepted corrections are applied.
-  const shown = useMemo(() => docs.map((d) => {
+  const shown = useMemo(() => (docs || []).map((d) => {
     let text = d.text || "";
     for (const [name, suggestion] of Object.entries(edits))
       text = text.replace(new RegExp(`(?<!\\w)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "gi"), (m) => cased(suggestion, m));
@@ -47,6 +65,7 @@ export default function Check({ docs, send, byHand, busy }) {
     setBox(null);
   };
 
+  if (!docs) return <Reading job={{ status: "reading", text: files[0]?.text || "", label: /\bpatient(?:\s+name)?\b[\s*:_]*:[\s*_]*([^\n*|]{2,60}?)(?=\s{2,}|[\n*|]|$)/i.exec(files[0]?.text || "")?.[1].trim() }} byHand={byHand} />;
   return (
     <Screen title="Check the spelling" lead={shown.some((d) => d.typos.length) ? "Click a yellow word to fix it." : "No mistakes found."}
       action={items.length ? (items.length === 1 ? "Read the note" : `Read ${items.length} notes`) : null} onAction={read} disabled={busy}

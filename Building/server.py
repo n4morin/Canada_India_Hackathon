@@ -7,6 +7,7 @@ import copy
 import json
 import mimetypes
 import os
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -112,15 +113,32 @@ def document_text(files: list[UploadFile] = File(...)):
     return [documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1)) for f in files]
 
 
+def _spelling(text):
+    """The typos in a note. Cohere starts reading it at the same time, with the corrections made, so it's ready sooner."""
+    found = typos.check_note(text)
+    for t in reversed(found):
+        word = t["suggestion"].capitalize() if t["original"][0].isupper() else t["suggestion"]
+        text = text[:t["start"]] + word + text[t["end"]:]
+    inbox.prepare(text)
+    return found
+
+
 @app.post("/check")
 def check_files(files: list[UploadFile] = File(...)):
-    """The check stage: parse each file and check its medications, before anything is extracted."""
-    def one(f):
+    """The check stage: turn one upload into a single note — a patient's record often arrives as
+    several files (two PDFs, a few photos). Its spelling is checked next, while Cohere starts
+    reading it. Files that fail stay separate so the doctor sees what went wrong."""
+    def read(f):
         got = documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1))
-        text = got.get("text") or ""
-        return {"name": f.filename or "file", "text": text, "error": got.get("error"),
-                "typos": typos.check_note(text) if text and not got.get("error") else []}
-    return list(ThreadPoolExecutor(max_workers=4).map(one, files))
+        return {"name": f.filename or "file", "text": got.get("text") or "", "error": got.get("error")}
+    docs = list(ThreadPoolExecutor(max_workers=4).map(read, files))
+    good = [d for d in docs if not d["error"] and d["text"].strip()]
+    if not good:
+        return docs
+    text = "\n\n".join(d["text"].strip() for d in good)
+    _spelling(text)
+    return [{"name": " + ".join(d["name"] for d in good), "text": text, "error": None},
+            *({"name": d["name"], "text": "", "error": d["error"]} for d in docs if d["error"])]
 
 
 class CheckText(BaseModel):
@@ -135,7 +153,7 @@ class CheckTexts(BaseModel):
 @app.post("/check/texts")
 def check_texts(body: CheckTexts):
     """The check stage for text: pasted notes and the examples, checked the same way as files."""
-    return [{"name": i.name, "text": i.text, "error": None, "typos": typos.check_note(i.text)} for i in body.items]
+    return [{"name": i.name, "text": i.text, "error": None, "typos": _spelling(i.text)} for i in body.items]
 
 
 def _example(which):
@@ -148,7 +166,7 @@ def _example(which):
 def check_example(which: Literal["record", "result"]):
     """The check stage for 'Try it with Mr. Shah': the example note with its medications checked."""
     source, text = _example(which)
-    return [{"name": source, "text": text, "error": None, "example": which, "typos": typos.check_note(text)}]
+    return [{"name": source, "text": text, "error": None, "example": which}]
 
 
 @app.post("/read_note")
