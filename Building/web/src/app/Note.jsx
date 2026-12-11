@@ -15,6 +15,7 @@ const isRevised = (c, i) => c.watches.some((w) => w.note === i && w.decision?.de
 export default function Note({ c, broken, run, busy, placeholder, example }) {
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   const box = useRef(null);
   const isBroken = (w) => broken.some((b) => b.id === w.id);
   const reasons = [...new Set(broken.map((w) => w.fact))];
@@ -25,6 +26,15 @@ export default function Note({ c, broken, run, busy, placeholder, example }) {
     if (decision === "revise") { setOpen(true); setTimeout(() => box.current?.focus(), 50); }
   });
   const save = async () => { if (await run(() => api(`/cases/${c.id}/doctor_notes`, { text: draft }))) { setDraft(""); setOpen(false); } };
+
+  const copyExample = async () => {
+    try {
+      await navigator.clipboard.writeText(example);
+      setCopyStatus("Copied");
+    } catch {
+      setCopyStatus("Could not copy note.");
+    }
+  };
 
   return (
     <div className="space-y-5" data-testid={broken.length ? "broken" : "note"}>
@@ -49,7 +59,13 @@ export default function Note({ c, broken, run, busy, placeholder, example }) {
       {writing ? (
         <div className="space-y-3">
           <Textarea ref={box} id="assessment" aria-label="Your assessment" rows={5} className="min-h-36 rounded-3xl p-5 text-lg leading-relaxed md:text-lg" placeholder={placeholder || "What do you think now?"} value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <div className="flex gap-2"><Button disabled={busy || draft.trim().length < 5} onClick={save}>{busy ? "Saving" : "Save note"}</Button>{c.doctor_notes.length > 0 && <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>}{example && !draft && <Button variant="ghost" onClick={() => setDraft(example)}>Use the example note</Button>}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button disabled={busy || draft.trim().length < 5} onClick={save}>{busy ? "Saving" : "Save note"}</Button>
+            {c.doctor_notes.length > 0 && <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>}
+            {example && !draft && <Button variant="ghost" onClick={() => setDraft(example)}>Use the example note</Button>}
+            {example && <Button variant="outline" onClick={copyExample}>Copy note</Button>}
+            {example && <span role="status" className="text-sm text-muted-foreground">{copyStatus}</span>}
+          </div>
         </div>
       ) : <Button variant="outline" size="sm" onClick={() => { setOpen(true); setTimeout(() => box.current?.focus(), 50); }}>Add to your note</Button>}
     </div>

@@ -170,16 +170,18 @@ def paste_into_inbox(body: Pasted):
 @app.post("/inbox/example/{which}", status_code=202)
 def example_into_inbox(which: Literal["record", "result"]):
     examples = BACKEND / "examples"
+    facts = json.loads((examples / "mr_shah.expected.json").read_text(encoding="utf-8"))
+    repeat = next(lab for lab in facts["labs"] if lab["test"] == "troponin" and lab["hours"] > 0)
     if which == "result":
-        return inbox.add((examples / "mr_shah_repeat_troponin.txt").read_text(encoding="utf-8"), "mr_shah_repeat_troponin.txt")
-    note = (examples / "mr_shah_arrival.md").read_text(encoding="utf-8")
+        source = "mr_shah_repeat_troponin.txt"
+        text = (examples / source).read_text(encoding="utf-8")
+        return inbox.add(text, source, parsed={"hours": repeat["hours"], "labs": [repeat]})
 
-    def saved():  # the team's saved reading of the note, used only if Cohere can't be reached
-        facts = json.loads((examples / "mr_shah.expected.json").read_text(encoding="utf-8"))
-        facts["labs"] = [l for l in facts["labs"] if l["value"] != 342]  # the repeat has not happened yet
-        record, evidence, problems = reading._to_patient(facts, note)
-        return {"record": record, "evidence": evidence, "problems": problems}
-    return inbox.add(note, "mr_shah_arrival.md", saved=saved)
+    source = "mr_shah_arrival.md"
+    note = (examples / source).read_text(encoding="utf-8")
+    facts["labs"].remove(repeat)
+    record, evidence, problems = reading._to_patient(facts, note)
+    return inbox.add(note, source, parsed={"record": record, "evidence": evidence, "problems": problems})
 
 
 @app.delete("/inbox/{job_id}", status_code=204)

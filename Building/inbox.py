@@ -8,6 +8,7 @@ import itertools
 import re
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import pydantic
@@ -50,11 +51,11 @@ def is_result(text):
 
 
 # ---- what each kind of document turns into ----
-def _add_result(text, name):
+def _add_result(text, name, parsed):
     case = _find_patient(name)
     if not case:
         raise ValueError(f"No patient called {name or 'that'} yet. Add their admission note first.")
-    got = llm.ask_json(RESULT_RULES, "Generate JSON for this report.\n\n<report>\n" + text + "\n</report>", RESULT_SCHEMA)
+    got = parsed if parsed is not None else llm.ask_json(RESULT_RULES, "Generate JSON for this report.\n\n<report>\n" + text + "\n</report>", RESULT_SCHEMA)
     plain = text.replace(",", "")
     labs = [team.Lab(**l) for l in got.get("labs") or [] if re.search(rf"(?<![\d.]){l['value']:g}(?![\d.])", plain)]  # the number must be in the report
     if not labs:
@@ -63,13 +64,8 @@ def _add_result(text, name):
     return case["id"]
 
 
-def _add_patient(text, name, saved=None):
-    try:
-        got = reading.read_note(text)
-    except llm.LLMError:
-        if not saved:
-            raise
-        got = saved()  # the example still works with no network
+def _add_patient(text, name, parsed):
+    got = parsed if parsed is not None else reading.read_note(text)
     record = got["record"]
     if not re.search(rf"\b{record['age']:g}\b", text):
         got["problems"].append(f"The note doesn't give an age. We guessed {record['age']:g}.")
@@ -83,13 +79,14 @@ def _add_patient(text, name, saved=None):
     return view["id"]
 
 
-def _read(job, saved):
+def _read(job, parsed):
     if job["kind"] == "result":  # its patient may still be arriving
         while any(j["status"] == "reading" and j["kind"] == "record" for j in JOBS[:JOBS.index(job)]):
             time.sleep(0.2)
     try:
-        with _at_once:
-            job["case_id"] = _add_result(job["text"], job["label"]) if job["kind"] == "result" else _add_patient(job["text"], job["label"], saved)
+        with _at_once if parsed is None else nullcontext():
+            add = _add_result if job["kind"] == "result" else _add_patient
+            job["case_id"] = add(job["text"], job["label"], parsed)
         job["status"] = "done"
     except llm.LLMError as e:
         job["status"], job["error"] = "error", str(e)
@@ -101,14 +98,16 @@ def _read(job, saved):
         job["status"], job["error"] = "error", "We couldn't read this one. Type it in."
 
 
-def add(text, source, error=None, saved=None):
+def add(text, source, error=None, *, parsed=None):
     name = patient_name(text)
     job = {"id": f"j{next(_ids)}", "source": source, "label": name, "kind": "result" if is_result(text) else "record",
            "text": text, "status": "error" if error else "reading", "error": error, "case_id": None}
+    # Even a job that completes immediately must return its initial status so the UI follows it.
+    submitted = job.copy()
     JOBS.append(job)
     if not error:
-        threading.Thread(target=_read, args=(job, saved), daemon=True).start()
-    return job
+        threading.Thread(target=_read, args=(job, parsed), daemon=True).start()
+    return submitted
 
 
 def add_file(name, data):
