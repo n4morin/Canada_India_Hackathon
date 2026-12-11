@@ -103,13 +103,6 @@ export default function App() {
     if (first) { got.forEach((j) => seen.current?.set(j.id, "reading")); setJobs((old) => [...old, ...got]); go({ kind: "job", id: first.id }); }
     else if (bad) say(`${bad.source}: ${bad.error}`);
   }), [go, run, say]);
-  const addFiles = useCallback((files) => {
-    if (!files?.length) return;
-    const form = new FormData();
-    [...files].forEach((f) => form.append("files", f));
-    send("/inbox", form);
-  }, [send]);
-
   // Scanned files go to the check stage: parsed and their medications checked against RxNorm,
   // but nothing is read until the doctor has corrected any typos and continued.
   const checkFiles = useCallback(async (form) => {
@@ -132,15 +125,22 @@ export default function App() {
   }, [working, tick, say]);
   useEffect(() => { if (place.kind === "log") api("/overrides").then(setLog); }, [place, rows]);
 
-  // Files can be dropped anywhere.
+  // Files can be dropped anywhere — they go through the check stage like any other scan.
   useEffect(() => {
     const has = (e) => e.dataTransfer?.types?.includes("Files");
     const onOver = (e) => { if (has(e)) { e.preventDefault(); setOver(true); } };
     const onLeave = (e) => { if (!e.relatedTarget) setOver(false); };
-    const onDrop = (e) => { if (has(e)) { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); } };
+    const onDrop = (e) => {
+      if (!has(e)) return;
+      e.preventDefault();
+      setOver(false);
+      const form = new FormData();
+      [...e.dataTransfer.files].forEach((f) => form.append("files", f));
+      checkFiles(form);
+    };
     window.addEventListener("dragover", onOver); window.addEventListener("dragleave", onLeave); window.addEventListener("drop", onDrop);
     return () => { window.removeEventListener("dragover", onOver); window.removeEventListener("dragleave", onLeave); window.removeEventListener("drop", onDrop); };
-  }, [addFiles]);
+  }, [checkFiles]);
 
   if (!setup) return <p className="p-6 text-muted-foreground">{notices.at(-1)?.text || "Starting."}</p>;
 
