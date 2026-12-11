@@ -1,15 +1,37 @@
 import { cn } from "cn";
-import { FileText } from "lucide-react";
+import { FileText, LoaderCircle, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import Doc from "./Doc";
 
-// Where records arrive. Dropping a file works anywhere; this is just the obvious place.
-export default function Home({ addFiles, send, busy, byHand, hasPatients }) {
+// Where records arrive. Picking or dropping files only lists them; nothing is
+// sent until "Scan". (Dropping anywhere else in the app still sends at once.)
+export default function Home({ send, busy, byHand, hasPatients }) {
   const files = useRef(null);
   const [paste, setPaste] = useState(null);
+  const [queue, setQueue] = useState([]);
+  const [sending, setSending] = useState(false);
+  const [over, setOver] = useState(false);
+
+  const has = (e) => e.dataTransfer?.types?.includes("Files");
+  const add = (list) => {
+    const picked = [...list].filter((f) => f.name);
+    if (picked.length) setQueue((old) => [...old, ...picked.map((f) => ({ name: f.name, file: f }))]);
+  };
+
+  // Nothing is sent until this runs; it hands the files to the inbox.
+  const scan = async () => {
+    if (!queue.length || sending) return;
+    setSending(true);
+    const form = new FormData();
+    queue.forEach((f) => form.append("files", f.file));
+    const ok = await send("/inbox", form);
+    setSending(false);
+    if (ok) setQueue([]);
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6 p-5 pb-24 sm:p-8 sm:pb-32">
       <div>
@@ -18,10 +40,20 @@ export default function Home({ addFiles, send, busy, byHand, hasPatients }) {
       </div>
 
       {paste === null ? (
-        <button onClick={() => files.current.click()} className="group flex flex-col items-center gap-4 rounded-3xl border border-dashed border-white/30 px-6 py-16 transition-colors hover:border-white/60 hover:bg-white/[0.03]">
+        <button onClick={() => files.current.click()}
+          onDragOver={(e) => { if (has(e)) { e.preventDefault(); e.stopPropagation(); setOver(true); } }}
+          onDragLeave={(e) => { e.stopPropagation(); setOver(false); }}
+          onDrop={(e) => { if (has(e)) { e.preventDefault(); e.stopPropagation(); setOver(false); add(e.dataTransfer.files); } }}
+          className={cn("relative group flex flex-col items-center gap-4 rounded-3xl border border-dashed px-6 py-16 transition-colors",
+            over ? "border-white/60 bg-white/[0.03]" : "border-white/30 hover:border-white/60 hover:bg-white/[0.03]")}>
           <FileText className="size-8 text-muted-foreground transition-colors group-hover:text-foreground" />
           <span className="text-lg">Drop a file here, or <span className="underline underline-offset-4">choose one</span></span>
           <span className="text-sm text-muted-foreground">Admission notes and lab reports. PDF, Word or text.</span>
+          {sending && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-3xl bg-background/75 backdrop-blur-sm" data-testid="upload-spinner">
+              <LoaderCircle className="size-6 animate-spin" />Uploading…
+            </div>
+          )}
         </button>
       ) : (
         <div className="space-y-3">
@@ -29,7 +61,20 @@ export default function Home({ addFiles, send, busy, byHand, hasPatients }) {
           <div className="flex gap-2"><Button disabled={busy || paste.trim().length < 20} onClick={() => send("/inbox/text", { text: paste })}>Read it</Button><Button variant="ghost" onClick={() => setPaste(null)}>Cancel</Button></div>
         </div>
       )}
-      <input ref={files} data-testid="files" type="file" multiple hidden accept=".pdf,.docx,.txt,.md" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={files} data-testid="files" type="file" multiple hidden accept=".pdf,.docx,.txt,.md" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+
+      {paste === null && queue.length > 0 && (
+        <div className="space-y-2" data-testid="upload-queue">
+          {queue.map((f, i) => (
+            <div key={i} className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3 text-sm" data-testid="file-row">
+              <FileText className="size-6" />
+              <span className="min-w-0 flex-1 truncate"><b>{f.name}</b></span>
+              <button aria-label={`Remove ${f.name}`} className="text-muted-foreground transition-colors hover:text-foreground" onClick={() => setQueue((old) => old.filter((_, j) => j !== i))}><X className="size-4" /></button>
+            </div>
+          ))}
+          <Button onClick={scan} disabled={sending || busy}>Scan {queue.length} file{queue.length === 1 ? "" : "s"}</Button>
+        </div>
+      )}
 
       {paste === null && (
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
