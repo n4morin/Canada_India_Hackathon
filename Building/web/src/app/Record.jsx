@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { num } from "@/lib/risk";
@@ -43,12 +43,17 @@ export function facts(record, units) {
 
 export default function Record({ c, highlights, review, setup, run, busy, goTo, fix }) {
   const [focus, setFocus] = useState(null);
+  const noteBox = useRef(null);
   useEffect(() => { setFocus(null); }, [c.id]);
   useEffect(() => { // a click anywhere except on a point clears the focus
     const clear = (e) => { if (!e.target.closest("[data-focus-row]")) setFocus(null); };
     document.addEventListener("click", clear);
     return () => document.removeEventListener("click", clear);
   }, []);
+  useEffect(() => { // when a point is focused, bring its first mention into view inside the note
+    const box = noteBox.current, mark = box?.querySelector("mark.spot");
+    if (box && mark) box.scrollTo({ top: mark.offsetTop - box.clientHeight / 2 + mark.offsetHeight / 2, behavior: "smooth" });
+  }, [focus]);
 
   const panel = Array.isArray(review) ? review
     : facts(c.record, setup.options.units).map(([name, rows]) => ({ name, rows: rows.map(([label, value], i) => ({ key: `${name}:${i}`, label, value, spans: [] })) }));
@@ -63,11 +68,11 @@ export default function Record({ c, highlights, review, setup, run, busy, goTo, 
       hint={c.problems?.length ? "Something needs a look first." : null} action="Looks right" onAction={next} disabled={busy} extra={<Button size="lg" variant="ghost" onClick={fix}>Fix something</Button>}>
       <div className={cn("grid items-start gap-10", c.note && "lg:grid-cols-[1fr_20rem]")}>
         {c.note && (
-          <div className="order-2 rounded-3xl bg-card p-6 sm:p-9 lg:order-1">
+          <div ref={noteBox} className="relative order-2 rounded-3xl bg-card p-6 sm:p-9 lg:order-1 lg:max-h-[calc(100vh-19rem)] lg:overflow-y-auto">
             <Doc text={c.note} spans={spans} />
           </div>
         )}
-        <div className="order-1 space-y-7 lg:sticky lg:top-40 lg:order-2">
+        <div className="order-1 space-y-7 lg:order-2 lg:max-h-[calc(100vh-19rem)] lg:overflow-y-auto lg:pr-2">
           {c.problems?.map((p) => <p key={p} className="flex gap-3 rounded-2xl bg-observe-soft p-4 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-observe" />{p}</p>)}
           {panel.map(({ name, rows }) => (
             <div key={name}>
