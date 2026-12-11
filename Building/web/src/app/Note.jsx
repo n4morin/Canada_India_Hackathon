@@ -27,9 +27,9 @@ export default function Note({ c, broken, run, busy, placeholder, example }) {
   });
   const save = async () => { if (await run(() => api(`/cases/${c.id}/doctor_notes`, { text: draft }))) { setDraft(""); setOpen(false); } };
 
-  const copyExample = async () => {
+  const copy = async () => {
     try {
-      await navigator.clipboard.writeText(example);
+      await navigator.clipboard.writeText(draft);
       setCopyStatus("Copied");
     } catch {
       setCopyStatus("Could not copy note.");
@@ -63,7 +63,7 @@ export default function Note({ c, broken, run, busy, placeholder, example }) {
             <Button disabled={busy || draft.trim().length < 5} onClick={save}>{busy ? "Saving" : "Save note"}</Button>
             {c.doctor_notes.length > 0 && <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>}
             {example && !draft && <Button variant="ghost" onClick={() => setDraft(example)}>Use the example note</Button>}
-            {example && <Button variant="outline" onClick={copyExample}>Copy note</Button>}
+            {example && <Button variant="outline" disabled={draft.trim().length < 5} onClick={copy}>Copy note</Button>}
             {example && <span role="status" className="text-sm text-muted-foreground">{copyStatus}</span>}
           </div>
         </div>
