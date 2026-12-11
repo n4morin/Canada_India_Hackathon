@@ -18,15 +18,15 @@ const mentions = (name, text) => {
   }
 };
 
-// The stage between parsing and reading: the note as parsed, with medication names RxNorm doesn't
-// recognise marked in yellow. Corrections happen here, before anything is extracted.
+// The stage between parsing and reading: the note as parsed, with medication names the wordlist
+// doesn't recognise marked in yellow. Corrections happen here, and nothing is read until they're done.
 export default function Check({ docs: files, send, byHand, busy }) {
   const [at, setAt] = useState(0);
   const [edits, setEdits] = useState({});   // name -> suggestion, applied everywhere it appears
   const [gone, setGone] = useState({});      // name -> true, dismissed
   const card = useRef(null);
 
-  // The spelling is checked while Cohere is already reading. If there's nothing to fix, carry straight on.
+  // The spelling is checked before anything is read. If there's nothing to fix, carry straight on.
   const [docs, setDocs] = useState(null);
   useEffect(() => {
     let live = true;
