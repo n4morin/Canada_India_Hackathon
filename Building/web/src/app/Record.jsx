@@ -50,8 +50,8 @@ export default function Record({ c, highlights, review, setup, run, busy, goTo, 
     return () => document.removeEventListener("click", clear);
   }, []);
 
-  const panel = (review?.length ? review : null)
-    || facts(c.record, setup.options.units).map(([name, rows]) => ({ name, rows: rows.map(([label, value], i) => ({ key: `${name}:${i}`, label, value, spans: [] })) }));
+  const panel = Array.isArray(review) ? review
+    : facts(c.record, setup.options.units).map(([name, rows]) => ({ name, rows: rows.map(([label, value], i) => ({ key: `${name}:${i}`, label, value, spans: [] })) }));
   const spot = focus && panel.flatMap((s) => s.rows).find((r) => r.key === focus);
   const spans = spot?.spans.length ? spot.spans.map(([a, b]) => ({ start: a, end: b, kind: "spot" }))
     : (highlights || []).map((s) => ({ ...s, kind: "found" }));
