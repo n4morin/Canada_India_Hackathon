@@ -8,7 +8,6 @@ import itertools
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -65,23 +64,9 @@ def _add_result(text, name, parsed):
     return case["id"]
 
 
-_early, _early_pool = {}, ThreadPoolExecutor(max_workers=4)
-
-
-def prepare(text):
-    """Start reading a note while its spelling is still being checked."""
-    if llm.api_key() and len(text) >= 20 and text not in _early and not is_result(text):
-        _early[text] = _early_pool.submit(reading.read_note, text)
-
-
-def _read_note(text):
-    started = _early.pop(text, None)
-    return started.result() if started else reading.read_note(text)
-
-
 def _add_patient(text, name, parsed):
     try:
-        got = _read_note(text)
+        got = reading.read_note(text)
     except llm.LLMError:
         if parsed is None:
             raise

@@ -105,7 +105,7 @@ export default function App() {
     if (first) { got.forEach((j) => seen.current?.set(j.id, "reading")); setJobs((old) => [...old, ...got]); go({ kind: "job", id: first.id }); }
     else if (bad) say(`${bad.source}: ${bad.error}`);
   }), [go, run, say]);
-  // Scanned files go to the check stage: parsed and their medications checked against RxNorm,
+  // Scanned files go to the check stage: parsed and their medications checked against the wordlist,
   // but nothing is read until the doctor has corrected any typos and continued.
   const checkFiles = useCallback(async (form) => {
     let docs = null;
