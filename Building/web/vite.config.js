@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // The build goes to ../static, which server.py serves. In `npm run dev`, API calls are forwarded to it.
-const api = ["/board", "/cases", "/documents", "/read_note", "/examples", "/predict", "/explain", "/model", "/ui", "/guidelines", "/overrides", "/learning-report", "/inbox"];
+const api = ["/board", "/cases", "/documents", "/read_note", "/examples", "/predict", "/explain", "/model", "/ui", "/guidelines", "/overrides", "/learning-report", "/inbox", "/check"];
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

@@ -8,9 +8,12 @@ import json
 import mimetypes
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
+
+from config import PORT, get_local_ip
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parent / "backend"
@@ -27,7 +30,9 @@ import inbox  # noqa: E402
 import llm  # noqa: E402
 import main as team  # noqa: E402  the team's backend
 import reading  # noqa: E402
+import review  # noqa: E402
 import risk  # noqa: E402
+import typos  # noqa: E402
 from to_api import UNIT  # noqa: E402
 
 app = team.app
@@ -107,6 +112,45 @@ def document_text(files: list[UploadFile] = File(...)):
     return [documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1)) for f in files]
 
 
+@app.post("/check")
+def check_files(files: list[UploadFile] = File(...)):
+    """The check stage: parse each file and check its medications, before anything is extracted."""
+    def one(f):
+        got = documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1))
+        text = got.get("text") or ""
+        return {"name": f.filename or "file", "text": text, "error": got.get("error"),
+                "typos": typos.check_note(text) if text and not got.get("error") else []}
+    return list(ThreadPoolExecutor(max_workers=4).map(one, files))
+
+
+class CheckText(BaseModel):
+    name: str = Field("Text", max_length=120)
+    text: str = Field(..., min_length=1, max_length=30000)
+
+
+class CheckTexts(BaseModel):
+    items: list[CheckText] = Field(..., min_length=1, max_length=20)
+
+
+@app.post("/check/texts")
+def check_texts(body: CheckTexts):
+    """The check stage for text: pasted notes and the examples, checked the same way as files."""
+    return [{"name": i.name, "text": i.text, "error": None, "typos": typos.check_note(i.text)} for i in body.items]
+
+
+def _example(which):
+    """The team's example documents: ('mr_shah_arrival.md', its text) or the repeat result."""
+    source = "mr_shah_repeat_troponin.txt" if which == "result" else "mr_shah_arrival.md"
+    return source, (BACKEND / "examples" / source).read_text(encoding="utf-8")
+
+
+@app.post("/check/example/{which}")
+def check_example(which: Literal["record", "result"]):
+    """The check stage for 'Try it with Mr. Shah': the example note with its medications checked."""
+    source, text = _example(which)
+    return [{"name": source, "text": text, "error": None, "example": which, "typos": typos.check_note(text)}]
+
+
 @app.post("/read_note")
 def read_note(body: team.Note):
     """Note -> proposed record for the doctor to check. Nothing is scored yet."""
@@ -158,6 +202,14 @@ def highlights(case_id: str):
         return _spans(case["note"], (case["evidence"] or []) + (case["findings"] or []))
 
 
+@app.get("/cases/{case_id}/review")
+def case_review(case_id: str):
+    """The side panel's rows with every mention of each point in the note, so a click can focus them."""
+    with team.LOCK:
+        case = team._get(case_id)
+        return review.facts(case["record"], case["evidence"], case.get("note"))
+
+
 # ---- the inbox ----
 class Pasted(BaseModel):
     text: str = Field(..., min_length=20, max_length=30000)
@@ -178,19 +230,49 @@ def paste_into_inbox(body: Pasted):
     return inbox.add(body.text, "Pasted text")
 
 
+class CheckedItem(BaseModel):
+    text: str = Field(..., min_length=20, max_length=30000)
+    example: Literal["record", "result"] | None = None
+
+
+class InboxChecked(BaseModel):
+    items: list[CheckedItem] = Field(..., min_length=1, max_length=20)
+
+
+def _example_saved(which, text):
+    """The team's saved reading of an unedited example, so the demo doesn't need the LLM."""
+    if which not in ("record", "result") or text != _example(which)[1]:
+        return None
+    facts = json.loads((BACKEND / "examples" / "mr_shah.expected.json").read_text(encoding="utf-8"))
+    if which == "result":
+        repeat = next(lab for lab in facts["labs"] if lab["test"] == "troponin" and lab["hours"] > 0)
+        return {"hours": repeat["hours"], "labs": [repeat]}
+    facts["labs"] = [l for l in facts["labs"] if l["value"] != 342]  # the repeat has not happened yet
+    record, evidence, problems = reading._to_patient(facts, text)
+    return {"record": record, "evidence": evidence, "problems": problems}
+
+
+@app.post("/inbox/checked", status_code=202)
+def checked_into_inbox(body: InboxChecked):
+    """The check stage's corrected texts, one job each. An unedited example keeps its saved reading."""
+    return [inbox.add(i.text, "Checked text", parsed=_example_saved(i.example, i.text)) for i in body.items]
+
+
 @app.post("/inbox/example/{which}", status_code=202)
 def example_into_inbox(which: Literal["record", "result"]):
     examples = BACKEND / "examples"
+    facts = json.loads((examples / "mr_shah.expected.json").read_text(encoding="utf-8"))
+    repeat = next(lab for lab in facts["labs"] if lab["test"] == "troponin" and lab["hours"] > 0)
     if which == "result":
-        return inbox.add((examples / "mr_shah_repeat_troponin.txt").read_text(encoding="utf-8"), "mr_shah_repeat_troponin.txt")
-    note = (examples / "mr_shah_arrival.md").read_text(encoding="utf-8")
+        source = "mr_shah_repeat_troponin.txt"
+        text = (examples / source).read_text(encoding="utf-8")
+        return inbox.add(text, source, parsed={"hours": repeat["hours"], "labs": [repeat]})
 
-    def saved():  # the team's saved reading of the note, used only if Cohere can't be reached
-        facts = json.loads((examples / "mr_shah.expected.json").read_text(encoding="utf-8"))
-        facts["labs"] = [l for l in facts["labs"] if l["value"] != 342]  # the repeat has not happened yet
-        record, evidence, problems = reading._to_patient(facts, note)
-        return {"record": record, "evidence": evidence, "problems": problems}
-    return inbox.add(note, "mr_shah_arrival.md", saved=saved)
+    source = "mr_shah_arrival.md"
+    note = (examples / source).read_text(encoding="utf-8")
+    facts["labs"].remove(repeat)
+    record, evidence, problems = reading._to_patient(facts, note)
+    return inbox.add(note, source, parsed={"record": record, "evidence": evidence, "problems": problems})
 
 
 @app.delete("/inbox/{job_id}", status_code=204)
@@ -413,4 +495,15 @@ app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="ui")
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8001)
+    sys.stdout.reconfigure(encoding="utf-8")  # the "←" arrow crashes under cp1252 when output is redirected
+    ip = get_local_ip()
+    print(f"  Local:   http://localhost:{PORT}")
+    print(f"  Network: http://{ip}:{PORT}  ← open this on your phone\n")
+    import qrcode  # in .venv: pip install "qrcode[pil]"
+
+    qr_path = HERE / "QRcode.png"
+    qrcode.make(f"http://{ip}:{PORT}").save(qr_path)
+    print(f"  QR code: {qr_path}\n")
+    sys.stdout.flush()
+    os.startfile(qr_path)  # pop the QR on screen so the phone can scan it
+    uvicorn.run(app, host="0.0.0.0", port=PORT)
