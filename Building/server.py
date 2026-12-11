@@ -125,14 +125,20 @@ def _spelling(text):
 
 @app.post("/check")
 def check_files(files: list[UploadFile] = File(...)):
-    """The check stage: turn each file into text. Its spelling is checked next, while Cohere starts reading it."""
-    def one(f):
+    """The check stage: turn one upload into a single note — a patient's record often arrives as
+    several files (two PDFs, a few photos). Its spelling is checked next, while Cohere starts
+    reading it. Files that fail stay separate so the doctor sees what went wrong."""
+    def read(f):
         got = documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1))
-        text = got.get("text") or ""
-        if not got.get("error"):
-            _spelling(text)
-        return {"name": f.filename or "file", "text": text, "error": got.get("error")}
-    return list(ThreadPoolExecutor(max_workers=4).map(one, files))
+        return {"name": f.filename or "file", "text": got.get("text") or "", "error": got.get("error")}
+    docs = list(ThreadPoolExecutor(max_workers=4).map(read, files))
+    good = [d for d in docs if not d["error"] and d["text"].strip()]
+    if not good:
+        return docs
+    text = "\n\n".join(d["text"].strip() for d in good)
+    _spelling(text)
+    return [{"name": " + ".join(d["name"] for d in good), "text": text, "error": None},
+            *({"name": d["name"], "text": "", "error": d["error"]} for d in docs if d["error"])]
 
 
 class CheckText(BaseModel):
