@@ -5,10 +5,14 @@ the screen needs, and the static UI. Nothing in ../backend is changed.
 """
 import json
 import mimetypes
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
+
+from config import PORT, get_local_ip
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parent / "backend"
@@ -24,7 +28,9 @@ import inbox  # noqa: E402
 import llm  # noqa: E402
 import main as team  # noqa: E402  the team's backend
 import reading  # noqa: E402
+import review  # noqa: E402
 import risk  # noqa: E402
+import typos  # noqa: E402
 from to_api import UNIT  # noqa: E402
 
 app = team.app
@@ -98,6 +104,17 @@ def document_text(files: list[UploadFile] = File(...)):
     return [documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1)) for f in files]
 
 
+@app.post("/check")
+def check_files(files: list[UploadFile] = File(...)):
+    """The check stage: parse each file and check its medications, before anything is extracted."""
+    def one(f):
+        got = documents.parse(f.filename or "file", f.file.read(documents.MAX_BYTES + 1))
+        text = got.get("text") or ""
+        return {"name": f.filename or "file", "text": text, "error": got.get("error"),
+                "typos": typos.check_note(text) if text and not got.get("error") else []}
+    return list(ThreadPoolExecutor(max_workers=4).map(one, files))
+
+
 @app.post("/read_note")
 def read_note(body: team.Note):
     """Note -> proposed record for the doctor to check. Nothing is scored yet."""
@@ -147,6 +164,14 @@ def highlights(case_id: str):
         return _spans(case["note"], (case["evidence"] or []) + (case["findings"] or []))
 
 
+@app.get("/cases/{case_id}/review")
+def case_review(case_id: str):
+    """The side panel's rows with every mention of each point in the note, so a click can focus them."""
+    with team.LOCK:
+        case = team._get(case_id)
+        return review.facts(case["record"], case["evidence"], case.get("note"))
+
+
 # ---- the inbox ----
 class Pasted(BaseModel):
     text: str = Field(..., min_length=20, max_length=30000)
@@ -165,6 +190,16 @@ def add_to_inbox(files: list[UploadFile] = File(...)):
 @app.post("/inbox/text", status_code=202)
 def paste_into_inbox(body: Pasted):
     return inbox.add(body.text, "Pasted text")
+
+
+class PastedMany(BaseModel):
+    texts: list[str] = Field(..., min_length=1, max_length=20)
+
+
+@app.post("/inbox/texts", status_code=202)
+def paste_many_into_inbox(body: PastedMany):
+    """The check stage's corrected texts, one job each."""
+    return [inbox.add(t, "Checked text") for t in body.texts]
 
 
 @app.post("/inbox/example/{which}", status_code=202)
@@ -309,4 +344,15 @@ app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="ui")
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8001)
+    sys.stdout.reconfigure(encoding="utf-8")  # the "←" arrow crashes under cp1252 when output is redirected
+    ip = get_local_ip()
+    print(f"  Local:   http://localhost:{PORT}")
+    print(f"  Network: http://{ip}:{PORT}  ← open this on your phone\n")
+    import qrcode  # in .venv: pip install "qrcode[pil]"
+
+    qr_path = HERE / "QRcode.png"
+    qrcode.make(f"http://{ip}:{PORT}").save(qr_path)
+    print(f"  QR code: {qr_path}\n")
+    sys.stdout.flush()
+    os.startfile(qr_path)  # pop the QR on screen so the phone can scan it
+    uvicorn.run(app, host="0.0.0.0", port=PORT)

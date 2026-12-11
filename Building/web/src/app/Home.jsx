@@ -8,7 +8,7 @@ import Doc from "./Doc";
 
 // Where records arrive. Picking or dropping files only lists them; nothing is
 // sent until "Scan". (Dropping anywhere else in the app still sends at once.)
-export default function Home({ send, busy, byHand, hasPatients }) {
+export default function Home({ send, busy, check, byHand, hasPatients }) {
   const files = useRef(null);
   const [paste, setPaste] = useState(null);
   const [queue, setQueue] = useState([]);
@@ -21,15 +21,14 @@ export default function Home({ send, busy, byHand, hasPatients }) {
     if (picked.length) setQueue((old) => [...old, ...picked.map((f) => ({ name: f.name, file: f }))]);
   };
 
-  // Nothing is sent until this runs; it hands the files to the inbox.
+  // Nothing is sent until this runs; the files go to the check stage to be read and checked.
   const scan = async () => {
     if (!queue.length || sending) return;
     setSending(true);
     const form = new FormData();
     queue.forEach((f) => form.append("files", f.file));
-    const ok = await send("/inbox", form);
+    await check(form);
     setSending(false);
-    if (ok) setQueue([]);
   };
 
   return (
@@ -51,7 +50,7 @@ export default function Home({ send, busy, byHand, hasPatients }) {
           <span className="text-sm text-muted-foreground">Admission notes and lab reports. PDF, Word or text.</span>
           {sending && (
             <div className="absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-3xl bg-background/75 backdrop-blur-sm" data-testid="upload-spinner">
-              <LoaderCircle className="size-6 animate-spin" />Uploading…
+              <LoaderCircle className="size-6 animate-spin" />Checking the files…
             </div>
           )}
         </button>

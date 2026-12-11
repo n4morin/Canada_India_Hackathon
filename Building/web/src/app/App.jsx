@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { num, pct, shownTier, TierBadge, troponins } from "@/lib/risk";
 import Assess from "./Assess";
+import Check from "./Check";
 import Decide from "./Decide";
 import Details from "./Details";
 import Home, { Reading } from "./Home";
@@ -25,7 +26,8 @@ export default function App() {
   const [rows, setRows] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [place, setPlace] = useState(HOME);
-  const [data, setData] = useState(null); // {c, highlights, explanation}
+  const [data, setData] = useState(null); // {c, highlights, review, explanation}
+  const [checkDocs, setCheckDocs] = useState(null); // the check stage's parsed files
   const [screen, setScreen] = useState("record");
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -47,8 +49,8 @@ export default function App() {
   }, []);
 
   const load = useCallback(async (caseId) => {
-    const [c, highlights, explanation] = await Promise.all([api(`/cases/${caseId}`), api(`/cases/${caseId}/highlights`), api(`/cases/${caseId}/explain`)]);
-    if (here.current.id === caseId) setData({ c, highlights, explanation }); // ignore a late reply for another patient
+    const [c, highlights, review, explanation] = await Promise.all([api(`/cases/${caseId}`), api(`/cases/${caseId}/highlights`), api(`/cases/${caseId}/review`), api(`/cases/${caseId}/explain`)]);
+    if (here.current.id === caseId) setData({ c, highlights, review, explanation }); // ignore a late reply for another patient
   }, []);
 
   const tick = useCallback(async (force) => {
@@ -107,6 +109,14 @@ export default function App() {
     [...files].forEach((f) => form.append("files", f));
     send("/inbox", form);
   }, [send]);
+
+  // Scanned files go to the check stage: parsed and their medications checked against RxNorm,
+  // but nothing is read until the doctor has corrected any typos and continued.
+  const checkFiles = useCallback(async (form) => {
+    let docs = null;
+    await run(async () => { docs = await api("/check", form, "POST"); });
+    if (docs?.length) { setCheckDocs(docs); go({ kind: "check" }); }
+  }, [go, run]);
 
   useEffect(() => {
     Promise.all([api("/ui/options"), api("/model/info"), api("/guidelines"), tick()])
@@ -177,12 +187,13 @@ export default function App() {
         {/* No fade-out: the last patient's buttons must be gone the moment another is opened. */}
           <motion.main key={place.kind + (place.id || "") + (c ? screen : "")} className="flex flex-1 flex-col"
             initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.12 }}>
-            {place.kind === "home" && <Home send={send} busy={busy} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
+            {place.kind === "home" && <Home send={send} busy={busy} check={checkFiles} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
             {place.kind === "job" && <Reading job={job} byHand={(text) => go({ kind: "form", fix: { note: text } })} />}
+            {place.kind === "check" && checkDocs && <Check docs={checkDocs} send={send} busy={busy} byHand={() => go({ kind: "form" })} />}
             {place.kind === "form" && <div className="mx-auto w-full max-w-6xl p-5 sm:p-8"><Intake options={setup.options} llm={setup.options.llm_key} run={run} done={formDone(place.fix?.id)} start={place.fix} /></div>}
             {place.kind === "log" && <div className="mx-auto w-full max-w-5xl space-y-5 p-5 sm:p-8"><OverrideLog log={log} /><LearningReport log={log} llm={setup.options.llm_key} run={run} /></div>}
             {place.kind === "case" && !c && <p className="p-8 text-muted-foreground">Opening.</p>}
-            {c && screen === "record" && <Record {...shared} highlights={data.highlights} fix={fixRecord} />}
+            {c && screen === "record" && <Record {...shared} highlights={data.highlights} review={data.review} fix={fixRecord} />}
             {c && screen === "assess" && <Assess {...shared} explanation={data.explanation} />}
             {c && screen === "retest" && <Retest {...shared} send={send} />}
             {c && screen === "decide" && <Decide {...shared} next={next} open={open} home={() => go(HOME)} />}

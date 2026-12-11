@@ -3,14 +3,18 @@ import { cn } from "cn";
 const clean = (s) => s.replace(/\*\*|\\(?=[.()*_-])/g, "").replace(/#+\s/g, "");
 
 // text[a, b) with the highlighted spans that fall inside it. React escapes everything, so a note is never treated as markup.
-function Run({ text, a, b, spans }) {
+function Run({ text, a, b, spans, onMark }) {
   const out = [];
   let at = a;
   for (const s of spans) {
     if (s.end <= at || s.start >= b) continue;
     const from = Math.max(s.start, at), to = Math.min(s.end, b);
     out.push(clean(text.slice(at, from)));
-    out.push(<mark key={from} title={s.label} className="found" style={{ animationDelay: `${Math.min(900, s.i * 18)}ms` }}>{clean(text.slice(from, to))}</mark>);
+    const typo = s.kind === "typo";
+    out.push(<mark key={from} title={typo ? "Possible typo — click to correct" : s.label} className={s.kind || "found"}
+      style={{ animationDelay: `${Math.min(900, s.i * 18)}ms` }}
+      {...(typo && onMark ? { "data-typo": s.id, onClick: (e) => { e.stopPropagation(); onMark(s, e); } } : {})}>
+      {clean(text.slice(from, to))}</mark>);
     at = to;
   }
   out.push(clean(text.slice(at, b)));
@@ -18,7 +22,7 @@ function Run({ text, a, b, spans }) {
 }
 
 // A hospital note, laid out as a document. Handles the bits of Markdown notes use: headings, lists and tables.
-export default function Doc({ text, spans, className }) {
+export default function Doc({ text, spans, className, onMark }) {
   let end = 0;
   const marks = [...spans].filter((s) => s.start !== null).sort((x, y) => x.start - y.start).filter((s) => { if (s.start < end) return false; end = s.end; return true; }).map((s, i) => ({ ...s, i }));
   const blocks = [];
@@ -27,7 +31,7 @@ export default function Doc({ text, spans, className }) {
     const start = at, trimmed = line.trim();
     at += line.length + 1;
     if (!trimmed) continue;
-    const run = (from, to) => <Run text={text} a={from} b={to} spans={marks} />;
+    const run = (from, to) => <Run text={text} a={from} b={to} spans={marks} onMark={onMark} />;
     if (/^\|[\s:|-]+\|?$/.test(trimmed)) continue; // the rule under a table's header
     if (trimmed.startsWith("|")) {
       const cells = [];
