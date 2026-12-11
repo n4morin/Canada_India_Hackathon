@@ -1,94 +1,75 @@
 import { cn } from "cn";
-import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { num, pct, shownTier, TIERS, troponins } from "@/lib/risk";
+import Handover, { handover, PLANS } from "./Handover";
 import { ecgFindings } from "./Record";
 import { Part, Screen } from "./Stepper";
 
-const PLANS = [["treat", "Treat as a heart attack", "act"], ["watch", "Keep watching", "observe"], ["rule_out", "Rule out a heart attack", "clear"]];
-const TOPICS = { treat: ["rule_in", "ecg"], watch: ["repeat_troponin", "observe"], rule_out: ["rule_out"] };
-const sentence = (s) => { const t = s.trim(); return t ? t + (/[.!?]$/.test(t) ? "" : ".") : ""; };
+// Links land on the exact sentence, highlighted.
+const at = (url, ...words) => `${url}#:~:text=${words.map((w) => encodeURIComponent(w).replace(/-/g, "%2D")).join(",")}`; // first words, then the last
+const CATHETER = { name: "AHA and ACC guideline, 2025", url: at("https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309", "In patients with non–ST-segment elevation ACS who are at intermediate or high risk of ischemic events", "reduce major adverse cardiovascular events") };
+const REPEAT = { name: "AHA and ACC guideline summary, 2023", url: at("https://www.aafp.org/afp/2023/0200/practice-guidelines-chest-pain-evaluation.html", "A second high-sensitivity troponin test should be ordered one to three hours following the first") };
+const RULE_OUT = { name: "ACC pathway, 2022", url: at("https://pmc.ncbi.nlm.nih.gov/articles/PMC10691881", "a 0-hour rule-out threshold of", "before cTn measurement") };
 
-// Written from the record, word for word. No AI, so there's nothing in it that isn't true.
-function handover(c, plan, reason) {
-  const r = c.record, trop = troponins(r);
-  const last = c.doctor_notes.at(-1), changed = last && c.watches.some((w) => w.note === c.doctor_notes.length - 1 && w.decision?.decision === "revise");
-  return [
-    `${c.label}, ${num(r.age)}, ${r.sex === "M" ? "male" : "female"}.${r.admission_reasons.length ? ` Came in with ${r.admission_reasons.join(" and ").toLowerCase()}.` : ""}`,
-    r.comorbidities.length ? `History: ${r.comorbidities.join(", ")}.` : "",
-    r.ecg ? `ECG: ${ecgFindings(r.ecg).join(", ") || "nothing abnormal"}.` : "",
-    trop.length ? `Troponin: ${trop.map((t) => `${num(t.value)} at ${num(t.hours)} h`).join(", ")} (normal below ${num(c.troponin.limit)} ng/L).` : "Troponin: not taken.",
-    `Estimated risk of a heart attack: ${pct(c.risk.probability)}.`,
-    last && !changed ? `\nAssessment:\n${last.text.trim()}` : "",
-    plan ? `\nPlan: ${PLANS.find(([k]) => k === plan)[1]}. ${sentence(reason)}`.trimEnd() : "",
-  ].filter(Boolean).join("\n").replace(/\n\n\n+/g, "\n\n");
+// What the guidelines say about a plan, in plain words, against this patient's own numbers.
+function guideline(plan, c) {
+  const trop = troponins(c.record), last = trop.at(-1), his = c.record.sex === "F" ? "Hers" : "His";
+  if (plan === "treat") return { says: "Do a heart catheter test during this hospital stay, unless the risk is low.", here: `The risk here is ${pct(c.risk.probability)}.`, from: CATHETER };
+  if (plan === "watch") return { says: "Repeat the troponin 1 to 3 hours after the first.", here: trop.length > 1 ? `Done at ${num(trop[1].hours)} hours.` : trop.length ? "Not done yet." : "We don't have the first yet.", from: REPEAT };
+  if (plan === "rule_out") {
+    const ecg = ecgFindings(c.record.ecg).length > 0;
+    return { says: "One troponin can rule it out only if it's very low (usually under 5), the ECG is clear, and symptoms began 3 or more hours ago.", here: !last ? "We don't have a troponin yet." : `${his} is ${num(last.value)}${ecg ? " and the ECG isn't clear" : ""}.`, from: RULE_OUT };
+  }
+  return null;
 }
 
-export default function Decide({ c, run, busy, setup, next, open, home }) {
+export default function Decide({ c, run, busy, next, open, home, goTo }) {
   const done = c.outcome;
-  const [plan, setPlan] = useState(null);
-  const [reason, setReason] = useState("");
+  const [plan, setPlan] = useState(c.plan || null);
+  const [reason, setReason] = useState(c.plan_reason || "");
   const [edited, setEdited] = useState(null);
-  const [copied, setCopied] = useState(false);
   const tier = shownTier(c.risk.tier, troponins(c.record).length > 0);
   const against = plan && PLANS.find(([k]) => k === plan)[2] !== tier;
-  const text = done?.handover || edited || handover(c, plan, reason);
-  const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { document.getElementById("handover")?.select(); } };
-
-  const taking = (c.findings || []).filter((f) => f.category === "medication").map((f) => f.quote);
-  const allergies = (c.findings || []).filter((f) => f.category === "allergy").map((f) => f.quote);
-  const creatinine = c.record.labs.filter((l) => l.test === "creatinine").sort((a, b) => a.hours - b.hours).at(-1);
-  const kidney = c.record.comorbidities.includes("Chronic kidney disease");
-  const passages = plan ? setup.guidelines.filter((g) => TOPICS[plan].includes(g.topic) && !(g.topic === "ecg" && c.record.ecg)) : [];
-  const copyButton = <Button variant="outline" size="sm" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy"}</Button>;
+  const blocked = !plan || (against && reason.trim().length < 3);
+  const text = edited ?? handover(c, plan, against ? reason : "");
+  const advice = guideline(plan, c);
 
   if (done) return (
-    <Screen title={`${c.label} is finished`} lead={`Plan: ${PLANS.find(([k]) => k === done.plan)[1].toLowerCase()}.`} extra={<Button size="lg" variant="ghost" disabled={busy} onClick={() => run(() => api(`/cases/${c.id}/reopen`, null, "POST"))}>Reopen</Button>}
-      action={next ? `Next: ${next.label}` : "Back to patients"} onAction={() => (next ? open(next.id) : home())}>
-      <Part title="Handover" aside={copyButton}><p className="rounded-3xl bg-card p-6 leading-relaxed whitespace-pre-wrap sm:p-8">{text}</p></Part>
-    </Screen>
+    <Screen title={`${c.label}'s plan is set`} lead={`${PLANS.find(([k]) => k === done.plan)[1]}.`} extra={<Button size="lg" variant="ghost" disabled={busy} onClick={() => run(() => api(`/cases/${c.id}/reopen`, null, "POST"))}>Reopen</Button>}
+      action={next ? `Next: ${next.label}` : "Back to patients"} onAction={() => (next ? open(next.id) : home())}><Handover value={done.handover} /></Screen>
   );
 
+  const carryOn = async () => {
+    if (plan === "treat") { if (await run(() => api(`/cases/${c.id}/plan`, { plan, reason: against ? reason : "" }))) goTo("treat"); }
+    else run(() => api(`/cases/${c.id}/outcome`, { plan, reason: against ? reason : "", handover: text }));
+  };
+
   return (
-    <Screen title="What's the plan?" hint={!plan ? "Pick one to carry on." : against && reason.trim().length < 3 ? "Say why you disagree with the score." : null} action="Finish" disabled={busy || !plan || (against && reason.trim().length < 3)}
-      onAction={() => run(() => api(`/cases/${c.id}/outcome`, { plan, reason: against ? reason : "", handover: text }))}>
+    <Screen title="What's the plan?" hint={plan && blocked ? "Say why you disagree with the score." : null} action={plan === "treat" ? "Next: medicines" : "Finish"} disabled={busy || blocked} onAction={carryOn}>
       <div className="space-y-4">
         <div role="radiogroup" aria-label="Plan" className="divide-y overflow-hidden rounded-3xl border">
           {PLANS.map(([key, name, t]) => (
             <button key={key} role="radio" aria-checked={plan === key} onClick={() => { setPlan(key); setEdited(null); }} className={cn("flex w-full items-center gap-4 px-6 py-5 text-left text-lg transition-colors", plan === key ? "bg-white/10" : "hover:bg-white/[0.04]")}>
               <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", plan === key ? "border-foreground" : "border-white/30")}>{plan === key && <span className="size-2.5 rounded-full bg-foreground" />}</span>
               <span className="flex-1 font-medium">{name}</span>
-              {t === tier && <span className={cn("text-sm", TIERS[tier].text)}>Fits the {pct(c.risk.probability)} risk</span>}
+              {t === tier && <span className={cn("text-sm", TIERS[tier].text)}>Fits the score</span>}
             </button>
           ))}
         </div>
-        {against && <Textarea autoFocus aria-label="Why" rows={2} className="rounded-3xl p-5 text-base md:text-base" placeholder="Why do you disagree with the score? We learn from this." value={reason} onChange={(e) => { setReason(e.target.value); setEdited(null); }} />}
+        {against && <Textarea autoFocus aria-label="Why" rows={2} className="rounded-3xl p-5 text-base md:text-base" placeholder="Why do you disagree with the score?" value={reason} onChange={(e) => { setReason(e.target.value); setEdited(null); }} />}
       </div>
-
-      {(taking.length > 0 || kidney || allergies.length > 0) && (
-        <Part title="Before you order anything">
-          <dl className="grid gap-x-10 gap-y-5 sm:grid-cols-[10rem_1fr]">
-            {kidney && <><dt className="text-muted-foreground">Weak kidneys</dt><dd>{["Chronic kidney disease", creatinine && `creatinine ${num(creatinine.value)} µmol/L`].filter(Boolean).join(", ")}</dd></>}
-            {taking.length > 0 && <><dt className="text-muted-foreground">Already takes</dt><dd className="sm:columns-2 sm:gap-8">{taking.map((m) => <p key={m} className="break-inside-avoid pb-0.5">{m}</p>)}</dd></>}
-            {allergies.length > 0 && <><dt className="text-muted-foreground">Allergies</dt><dd>{allergies.join(", ")}</dd></>}
-          </dl>
-        </Part>
-      )}
-
-      {passages.length > 0 && (
+      {advice && (
         <Part title="What the guidelines say">
-          {passages.slice(0, 2).map((g) => <p key={g.id} className="max-w-3xl">"{g.quote}" <a className="text-muted-foreground underline underline-offset-4" href={g.url} target="_blank" rel="noreferrer">{g.org}, {g.year}</a></p>)}
+          <div className="max-w-2xl">
+            <p className="text-lg leading-snug">{advice.says} <span className="font-medium">{advice.here}</span></p>
+            <a className="mt-2 inline-block text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href={advice.from.url} target="_blank" rel="noreferrer">{advice.from.name}</a>
+          </div>
         </Part>
       )}
-
-      {plan && (
-        <Part title="Handover" aside={copyButton}>
-          <Textarea id="handover" aria-label="Handover" className="rounded-3xl bg-card p-6 text-base leading-relaxed sm:p-8 md:text-base" value={text} onChange={(e) => setEdited(e.target.value)} />
-        </Part>
-      )}
+      {plan && plan !== "treat" && <Handover value={text} onChange={setEdited} />}
     </Screen>
   );
 }

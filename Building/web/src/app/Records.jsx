@@ -33,7 +33,7 @@ export function LearningReport({ log, llm, run }) {
   const decided = new Map(log.filter((e) => e.kind === "proposal").map((e) => [e.title, e.decision]));
   return (
     <Card>
-      <CardHeader><CardTitle>What we can learn</CardTitle><CardDescription>A summary of their reasons. Nothing changes by itself.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>What we can learn</CardTitle><CardDescription>A summary of their reasons.</CardDescription></CardHeader>
       <CardContent className="space-y-3">
         <Button disabled={!llm} onClick={() => run(async () => setReport(await api("/learning-report", null, "POST")))}>Summarise</Button>
         {report && <p>{report.summary}</p>}

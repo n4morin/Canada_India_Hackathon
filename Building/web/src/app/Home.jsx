@@ -36,7 +36,7 @@ export default function Home({ send, busy, byHand, hasPatients }) {
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6 p-5 pb-24 sm:p-8 sm:pb-32">
       <div>
         <h1 className="text-4xl font-medium tracking-tight text-balance">{hasPatients ? "Who's next?" : "Start with a patient's record"}</h1>
-        <p className="mt-2 text-lg text-muted-foreground">We'll read it and pick out what matters.</p>
+        <p className="mt-2 text-lg text-muted-foreground">Cohere reads it and picks out what matters.</p>
       </div>
 
       {paste === null ? (
@@ -48,7 +48,7 @@ export default function Home({ send, busy, byHand, hasPatients }) {
             over ? "border-white/60 bg-white/[0.03]" : "border-white/30 hover:border-white/60 hover:bg-white/[0.03]")}>
           <FileText className="size-8 text-muted-foreground transition-colors group-hover:text-foreground" />
           <span className="text-lg">Drop a file here, or <span className="underline underline-offset-4">choose one</span></span>
-          <span className="text-sm text-muted-foreground">Admission notes and lab reports. PDF, Word or text.</span>
+          <span className="text-sm text-muted-foreground">Admission notes and lab reports. PDF, Word, text or a photo.</span>
           {sending && (
             <div className="absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-3xl bg-background/75 backdrop-blur-sm" data-testid="upload-spinner">
               <LoaderCircle className="size-6 animate-spin" />Uploading…
@@ -61,7 +61,7 @@ export default function Home({ send, busy, byHand, hasPatients }) {
           <div className="flex gap-2"><Button disabled={busy || paste.trim().length < 20} onClick={() => send("/inbox/text", { text: paste })}>Read it</Button><Button variant="ghost" onClick={() => setPaste(null)}>Cancel</Button></div>
         </div>
       )}
-      <input ref={files} data-testid="files" type="file" multiple hidden accept=".pdf,.docx,.txt,.md" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+      <input ref={files} data-testid="files" type="file" multiple hidden accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
 
       {paste === null && queue.length > 0 && (
         <div className="space-y-2" data-testid="upload-queue">
@@ -93,7 +93,7 @@ export function Reading({ job, byHand }) {
   const failed = job.status === "error";
   return (
     <div className="mx-auto w-full max-w-5xl flex-1 px-5 pt-10 sm:px-8">
-      <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">{failed ? "We couldn't read this one" : `Reading ${job.label ? `${job.label}'s record` : "the record"}`}</h1>
+      <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">{failed ? "We couldn't read this one" : `Cohere is reading ${job.label ? `${job.label}'s record` : "the record"}`}</h1>
       {failed && <div className="mt-2 flex flex-wrap items-center gap-4 text-lg text-muted-foreground">{job.error}<Button onClick={() => byHand(job.text)}>Type it in</Button></div>}
       <div className={cn("relative mt-10 max-h-[70vh] overflow-hidden rounded-3xl bg-card p-6 sm:p-10", !failed && "text-muted-foreground")}>
         <Doc text={job.text} spans={[]} />

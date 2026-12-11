@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { pct, shownTier, TIERS } from "@/lib/risk";
 
-const NEXT = { record: "Check the record", assess: "Write your assessment", decide: "Decide", done: "Finished" };
-const whatsNext = (r) => r.step === "retest" ? (r.unresolved ? "Your note no longer fits" : "Waiting for troponin") : NEXT[r.step];
+const NEXT = { record: "Check the record", assess: "Check the note", decide: "Decide", treat: "Choose medicines", done: "Plan set" };
+const whatsNext = (r) => r.step === "retest" ? (r.unresolved ? "The note needs updating" : "Waiting for repeat troponin") : NEXT[r.step];
 const GROUPS = [
   ["Needs you", (r) => r.step !== "done" && (r.step !== "retest" || r.unresolved)],
   ["Waiting", (r) => r.step === "retest" && !r.unresolved],
-  ["Finished", (r) => r.step === "done"],
+  ["Done", (r) => r.step === "done"],
 ];
 
 // The patient list, sorted by what the doctor has to do rather than by numbers.

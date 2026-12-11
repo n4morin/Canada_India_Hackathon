@@ -68,7 +68,6 @@ export default function DecisionTree({ view }) {
             <Node key={id} id={id} node={node} ioa={ioa} on={path.includes(id)} current={path.at(-1) === id} />
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">These are fixed rules from the medical definition. The risk score is worked out separately.</p>
       </CardContent>
     </Card>
   );

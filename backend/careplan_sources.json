@@ -1,0 +1,231 @@
+[
+ {
+  "id": "aha-aspirin",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.3.1 Aspirin",
+  "quote": "Loading dose should be administered for patients already on aspirin therapy."
+ },
+ {
+  "id": "aha-dapt",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "Top take-home messages",
+  "quote": "Dual antiplatelet therapy is recommended for patients with acute coronary syndromes (ACS)."
+ },
+ {
+  "id": "aha-p2y12",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "Top take-home messages",
+  "quote": "Ticagrelor or prasugrel is recommended in preference to clopidogrel in patients with ACS who are undergoing percutaneous coronary intervention (PCI)."
+ },
+ {
+  "id": "aha-p2y12-early",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.3.2 Oral P2Y12 inhibitors",
+  "quote": "In patients with non–ST-segment elevation ACS who are scheduled for an invasive strategy with timing of angiography to be >24 hours, upstream treatment with clopidogrel or ticagrelor may be considered to reduce major adverse cardiovascular events."
+ },
+ {
+  "id": "aha-prasugrel",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.3.2 Oral P2Y12 inhibitors",
+  "quote": "Dose reduction of prasugrel should be considered in patients ≥75 years of age and in those with a body weight <60 kg (Table 7)."
+ },
+ {
+  "id": "aha-ticagrelor-breath",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.3.2 Oral P2Y12 inhibitors",
+  "quote": "Of note, ticagrelor may cause subjective transient dyspnea in approximately 10% to 15% of patients after ACS."
+ },
+ {
+  "id": "aha-anticoagulant",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.4 Parenteral anticoagulation",
+  "quote": "Parenteral anticoagulation is recommended for all patients with ACS, irrespective of the initial treatment strategy."
+ },
+ {
+  "id": "aha-heparin",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.4 Parenteral anticoagulation",
+  "quote": "UFH has traditionally been the preferred anticoagulant to support PCI in patients with NSTE-ACS."
+ },
+ {
+  "id": "aha-fondaparinux",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.4 Parenteral anticoagulation",
+  "quote": "Fondaparinux should not be used as the sole anticoagulant to support PCI because of the risk of catheter thrombosis."
+ },
+ {
+  "id": "aha-statin",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "Top take-home messages",
+  "quote": "High-intensity statin therapy is recommended for all patients with ACS, and with the option to initiate concurrent ezetimibe."
+ },
+ {
+  "id": "aha-beta-blocker",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.6 Beta-blocker therapy",
+  "quote": "Early hospital initiation of beta-blocker therapy (within 24 hours) is recommended among most patients with ACS and without contraindications (eg, acute HF [Killip class II-IV], evidence of low cardiac output state or at risk for cardiogenic shock)."
+ },
+ {
+  "id": "aha-ace",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.7 Renin-angiotensin system",
+  "quote": "Oral ACE inhibitors reduce all-cause death and MACE in patients with STEMI or NSTEMI, particularly when associated with high-risk features (LVEF ≤40%, hypertension, diabetes mellitus, or STEMI with anterior location)."
+ },
+ {
+  "id": "aha-mra",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.7 Renin-angiotensin system",
+  "quote": "The mineralocorticoid receptor antagonist eplerenone reduced both all-cause death and MACE in patients with AMI with LVEF ≤40% who also had symptoms of HF and/or diabetes mellitus."
+ },
+ {
+  "id": "aha-ppi",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "11.1 Dual antiplatelet therapy",
+  "quote": "It is recommended to administer a PPI in patients with ACS at elevated bleeding risk treated with DAPT or oral anticoagulant."
+ },
+ {
+  "id": "aha-nsaid",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "4.2 Analgesics",
+  "quote": "Use of nonaspirin nonsteroidal anti-inflammatory drugs should be avoided for management of suspected or known ischemia pain whenever possible."
+ },
+ {
+  "id": "aha-sglt2",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "11.4 SGLT-2 inhibitors",
+  "quote": "Use of an SGLT-2 inhibitor does not need to be deferred in patients with an indication for its use at hospital discharge."
+ },
+ {
+  "id": "aha-angiogram",
+  "org": "AHA/ACC",
+  "year": 2025,
+  "title": "Guideline for the Management of Patients With Acute Coronary Syndromes",
+  "url": "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001309",
+  "section": "6 Invasive approach",
+  "quote": "In patients with non–ST-segment elevation ACS who are at intermediate or high risk of ischemic events, an invasive approach with the intent to proceed with revascularization is recommended during hospitalization to reduce major adverse cardiovascular events."
+ },
+ {
+  "id": "ccs-oxygen",
+  "org": "Canadian (CCS/CAIC)",
+  "year": 2019,
+  "title": "Guidelines on the Acute Management of ST-Elevation Myocardial Infarction",
+  "url": "https://caic-acci.org/wp-content/uploads/2020/03/2019-STEMI-Guidelines.pdf",
+  "section": "Recommendation 11 (written for STEMI)",
+  "quote": "We suggest avoiding routine prehospital administration of supplemental oxygen to STEMI patients with SaO2 ≥ 90%.",
+  "page": 7
+ },
+ {
+  "id": "ccs-opioid",
+  "org": "Canadian (CCS/CAIC)",
+  "year": 2019,
+  "title": "Guidelines on the Acute Management of ST-Elevation Myocardial Infarction",
+  "url": "https://caic-acci.org/wp-content/uploads/2020/03/2019-STEMI-Guidelines.pdf",
+  "section": "Recommendation 12 (written for STEMI)",
+  "quote": "We suggest avoidance of routine I.V. opioid analgesic (eg, morphine or fentanyl) administration for STEMI-related discomfort.",
+  "page": 8
+ },
+ {
+  "id": "dc-sglt2",
+  "org": "Diabetes Canada",
+  "year": "",
+  "title": "Clinical Practice Guidelines, chapter 13",
+  "url": "https://www.diabetes.ca/for-professionals/full-guidelines/chapter-13",
+  "section": "Grade D, consensus",
+  "quote": "SGLT2 inhibitors should be temporarily withheld prior to major surgical procedures, and during acute infections and serious illness to reduce the risk of ketoacidosis."
+ },
+ {
+  "id": "car-metformin",
+  "org": "Canadian Association of Radiologists",
+  "year": 2022,
+  "title": "Guidance on Contrast-Associated Acute Kidney Injury",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9134018/",
+  "section": "",
+  "quote": "We do not recommend stopping metformin before contrast injection, and/or retesting kidney function afterward, for patients with eGFR >30 mL/min/1.73 m2."
+ },
+ {
+  "id": "tc-aspirin",
+  "org": "Thrombosis Canada",
+  "year": 2022,
+  "title": "Acetylsalicylic Acid (ASA) clinical guide",
+  "url": "https://thrombosiscanada.ca/clinical_guides/pdfs/ACETYLSALICYLICACID_77.pdf",
+  "section": "",
+  "quote": "A single initial dose of 162 mg chewed or crushed is recommended in patients suffering an ACS event, and then indefinite therapy with 81 mg daily.",
+  "page": 2
+ },
+ {
+  "id": "tc-prasugrel",
+  "org": "Thrombosis Canada",
+  "year": 2025,
+  "title": "Prasugrel clinical guide",
+  "url": "https://thrombosiscanada.ca/clinical_guides/pdfs/PRASUGREL_32.pdf",
+  "section": "",
+  "quote": "Prasugrel is not recommended in patients weighing <60 kg or age >75 years due to increased risk of bleeding.",
+  "page": 1
+ },
+ {
+  "id": "car-diuretic",
+  "org": "Canadian Association of Radiologists",
+  "year": 2022,
+  "title": "Guidance on Contrast-Associated Acute Kidney Injury",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9134018/",
+  "section": "",
+  "quote": "We do not recommend routinely discontinuing diuretics prior to, or after, ICM administration."
+ },
+ {
+  "id": "car-ace",
+  "org": "Canadian Association of Radiologists",
+  "year": 2022,
+  "title": "Guidance on Contrast-Associated Acute Kidney Injury",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9134018/",
+  "section": "",
+  "quote": "We do not recommend routinely discontinuing RAS inhibitors (ACEi and ARBs) prior to, or after, ICM administration."
+ }
+]

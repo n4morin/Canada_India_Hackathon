@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 
-export const STEPS = [["record", "Record"], ["assess", "Assess"], ["retest", "Retest"], ["decide", "Decide"]];
+export const STEPS = [["record", "Record"], ["assess", "Assess"], ["retest", "Repeat troponin", "Repeat"], ["decide", "Decide"], ["treat", "Treat"]];
 const place = (step) => step === "done" ? STEPS.length : STEPS.findIndex(([k]) => k === step);
 
 // Where this patient is on the path. Any step can be looked at.
@@ -11,11 +11,11 @@ export default function Stepper({ at, reached, go }) {
   const now = place(reached);
   return (
     <nav aria-label="Steps" className="mx-auto flex max-w-5xl gap-2 px-5 sm:px-8">
-      {STEPS.map(([key, label], i) => (
+      {STEPS.map(([key, label, short], i) => (
         <button key={key} onClick={() => go(key)} aria-current={at === key ? "step" : undefined}
-          className={cn("relative flex flex-1 items-center gap-2 py-3 text-sm transition-colors", at === key ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+          className={cn("relative flex min-w-0 flex-auto items-center gap-2 py-3 text-sm transition-colors", at === key ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
           <span className={cn("hidden size-5 shrink-0 place-items-center rounded-full text-xs sm:grid", i < now ? "bg-white/15 text-foreground" : i === now ? "bg-primary text-primary-foreground" : "border border-white/15")}>{i < now ? <Check className="size-3" /> : i + 1}</span>
-          {label}
+          <span className={cn("truncate", short && "max-sm:hidden")}>{label}</span>{short && <span className="sm:hidden">{short}</span>}
           <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-white/[0.07]" />
           {at === key && <motion.span layoutId="step" className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-foreground" transition={{ duration: 0.18 }} />}
         </button>

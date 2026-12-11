@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { num } from "@/lib/risk";
@@ -40,9 +41,11 @@ export function facts(record, units) {
 }
 
 export default function Record({ c, highlights, setup, run, busy, goTo, fix }) {
+  // Start the note early, so it's ready on the next screen.
+  useEffect(() => { if (setup.options.llm_key && !c.doctor_notes.length) api(`/cases/${c.id}/draft_note`, null, "POST").catch(() => {}); }, [c.id]); // eslint-disable-line
   const next = async () => { if (await run(() => api(`/cases/${c.id}/checked`, null, "POST"))) goTo("assess"); };
   return (
-    <Screen title="Did we read this right?" lead={c.note ? "Highlighted words are what we picked out." : "These are the values you typed in."}
+    <Screen title="Did we read this right?"
       hint={c.problems?.length ? "Something needs a look first." : null} action="Looks right" onAction={next} disabled={busy} extra={<Button size="lg" variant="ghost" onClick={fix}>Fix something</Button>}>
       <div className={cn("grid items-start gap-10", c.note && "lg:grid-cols-[1fr_20rem]")}>
         {c.note && <div className="order-2 rounded-3xl bg-card p-6 sm:p-9 lg:order-1"><Doc text={c.note} spans={highlights} /></div>}

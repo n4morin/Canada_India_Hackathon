@@ -17,7 +17,7 @@ export default function Contributions({ explanation }) {
     <Card className="border-0 bg-transparent p-0">
       <CardHeader className="px-0">
         <CardTitle>What's driving the risk</CardTitle>
-        <CardDescription>Bars to the right raise risk, bars to the left lower it. The thin line shows how sure we are.</CardDescription>
+        <CardDescription>Bars to the right raise the risk, bars to the left lower it.</CardDescription>
       </CardHeader>
       <CardContent className="px-0 space-y-1">
         <div className={cn(GRID, "text-xs text-muted-foreground")}><span>Factor</span><span className="flex justify-between"><span>Lowers</span><span>Raises</span></span><span>Confidence</span></div>
@@ -42,7 +42,6 @@ export default function Contributions({ explanation }) {
             </tbody></table>
           </Hover>
         ))}
-        <p className="pt-2 text-xs text-muted-foreground">We check each factor 8 times on different patients. High: all 8 agree closely. Moderate: at least 7 agree. Low: fewer.</p>
       </CardContent>
     </Card>
   );

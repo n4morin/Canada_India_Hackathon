@@ -1,23 +1,22 @@
+import { api } from "@/lib/api";
 import { troponins } from "@/lib/risk";
-import DecisionFlow from "./DecisionFlow";
-import DoesntFit from "./DoesntFit";
-import Note from "./Note";
+import Causes from "./Causes";
+import Families from "./Families";
+import { NoteCard, useNote } from "./Note";
 import { Part, Screen } from "./Stepper";
 
-export default function Assess({ c, explanation, broken, run, busy, goTo, setup }) {
-  const written = c.doctor_notes.length > 0;
-  const retested = troponins(c.record).length > 1;
-  const watching = c.watches.filter((w) => w.status === "waiting" && !w.decision).length;
+export default function Assess({ c, explanation, run, busy, goTo, setup }) {
+  const saved = c.doctor_notes.at(-1);
+  const note = useNote(c, { ai: setup.options.llm_key, wanted: !saved });
+  const to = troponins(c.record).length > 1 ? "decide" : "retest";
+  const open = !saved || note.editing; // there's a note to check
+  const accept = async () => { if (await run(() => api(`/cases/${c.id}/doctor_notes`, { text: note.text }))) { note.setEditing(false); goTo(to); } };
   return (
-    <Screen title="Here's what we know so far"
-      hint={!written ? "Write your assessment to carry on." : watching ? `We'll tell you if a result goes against ${watching === 1 ? "a sentence" : "any of the sentences"} you wrote.` : null}
-      action={retested ? "Next: decide" : "Next: retest"} onAction={() => goTo(retested ? "decide" : "retest")} disabled={!written}>
-      <DecisionFlow key={c.id} view={{ record: c.record, risk: c.risk, build_up: c.build_up, explanation }} />
-      <Part title={written ? "Your assessment" : "What do you think is going on?"}>
-        {setup.options.llm_key || written ? null : <p className="text-sm text-muted-foreground">Notes can't be checked without a Cohere key.</p>}
-        <Note key={c.id} c={c} broken={broken} run={run} busy={busy} placeholder="Write it the way you always do" example={c.label === "Mr. Shah" ? setup.options.example_note : null} />
-      </Part>
-      <DoesntFit key={c.id + "fit"} fit={c.fit} />
+    <Screen title="Here's what we know so far" hint={note.writing ? "Cohere is writing the note." : open ? "Check the note below." : null}
+      action={open ? "Looks right" : to === "decide" ? "Next: decide" : "Next: repeat troponin"} onAction={open ? accept : () => goTo(to)} disabled={busy || (open && !note.ready)}>
+      <Families key={c.id} c={c} explanation={explanation} />
+      <Causes fit={c.fit} />
+      <Part title="The note"><NoteCard c={c} note={note} saved={saved} example={c.label === "Mr. Shah" ? setup.options.example_note : null} /></Part>
     </Screen>
   );
 }

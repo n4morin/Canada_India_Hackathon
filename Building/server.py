@@ -3,8 +3,10 @@ the screen needs, and the static UI. Nothing in ../backend is changed.
 
     .venv\\Scripts\\python.exe server.py      then open http://127.0.0.1:8001
 """
+import copy
 import json
 import mimetypes
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +20,7 @@ from fastapi import BackgroundTasks, File, UploadFile  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
+import careplan  # noqa: E402
 import documents  # noqa: E402
 import explain  # noqa: E402
 import inbox  # noqa: E402
@@ -28,6 +31,10 @@ import risk  # noqa: E402
 from to_api import UNIT  # noqa: E402
 
 app = team.app
+# The flagship model is 4 to 8 times slower on our note reading, and less accurate on "What doesn't fit?" (timed on Mr. Shah).
+llm.MODEL = careplan.MODEL
+if llm.api_key():
+    os.environ.setdefault("CO_API_KEY", llm.api_key())  # the photo reader looks for the key under this name
 team.AUTO_TIMEOUT = False  # the screen shows "What doesn't fit?" instead, and results no longer wait for the agents
 LOG = HERE / "data" / "overrides.json"  # data/ is gitignored
 
@@ -49,6 +56,8 @@ def _step(case):
         return "record"
     if not case["doctor_notes"]:
         return "assess"
+    if case.get("plan") == "treat":
+        return "treat"
     unresolved = any(w["status"] in ("broken", "overdue") and not w["decision"] and (w["at_stake"] or {}).get("matters") for w in case["watches"])
     troponins = sum(l["test"] == "troponin" for l in case["record"]["labs"])
     return "retest" if unresolved or troponins < 2 else "decide"
@@ -69,8 +78,8 @@ def board():
                          "probability": c["risk"]["probability"], "tier": c["risk"]["tier"], "reason": raising,
                          "has_troponin": bool(trop),
                          "last_troponin_h": max(trop) if trop else None,
-                         "unresolved": unresolved, "step": _step(c),
-                         "version": f"{len(c['risk_history'])}.{len(c['watches'])}.{unresolved}.{c['findings'] is not None}.{c['fit_wanted']}.{c['fit'] is not None}.{_step(c)}"})
+                         "unresolved": unresolved, "step": _step(c), "plan": c.get("plan"),
+                         "version": f"{len(c['risk_history'])}.{len(c['watches'])}.{unresolved}.{c['findings'] is not None}.{c['fit_wanted']}.{c['fit'] is not None}.{_step(c)}.{bool(c.get('draft'))}.{(c.get('meds') or {}).get('status')}.{(c.get('meds') or {}).get('step')}.{len(c.get('accepted') or {})}"})
         return rows
 
 
@@ -113,6 +122,7 @@ class Confirmed(BaseModel):
     read_by_llm: bool = False
 
 
+
 @app.post("/cases/confirmed", status_code=201)
 def create_confirmed(body: Confirmed, later: BackgroundTasks):
     """Score a record the doctor has checked, keeping the note it came from."""
@@ -126,6 +136,7 @@ def create_confirmed(body: Confirmed, later: BackgroundTasks):
         if body.note:
             later.add_task(team._load_abnormal, case)
         return team._view(case)
+
 
 
 @app.post("/examples/arrival", status_code=201)
@@ -189,15 +200,110 @@ def dismiss(job_id: str):
 
 # ---- moving along the path ----
 @app.post("/cases/{case_id}/checked")
-def mark_checked(case_id: str):
-    """The doctor has checked what we read from the note."""
+def mark_checked(case_id: str, later: BackgroundTasks):
+    """The doctor has checked what we read from the note. Cohere starts on their own note straight away."""
     with team.LOCK:
         case = team._get(case_id)
         case["checked"] = True
+        if llm.api_key() and not case["doctor_notes"]:
+            later.add_task(_write_note, case_id)
         return team._view(case)
 
 
+def _write_note(case_id):
+    """Write the doctor's note, and work out what else it could be, before they're asked for."""
+    with team.LOCK:
+        snapshot = copy.deepcopy(team._get(case_id))
+    try:
+        text = careplan.draft_note(snapshot)
+    except llm.LLMError:
+        return
+    with team.LOCK:
+        case = team.CASES.get(case_id)
+        if not case or case["doctor_notes"]:
+            return
+        case["draft"], case["fit"] = text, None
+        case["fit_wanted"] += 1
+        wanted = case["fit_wanted"]
+    team._load_fit(case, wanted)
+
+
 PLAN_TIER = {"treat": "act", "watch": "observe", "rule_out": "clear"}
+
+
+# ---- drafts from Cohere: the doctor's note, and the medicines ----
+@app.post("/cases/{case_id}/draft_note")
+def draft_note(case_id: str):
+    with team.LOCK:
+        case = copy.deepcopy(team._get(case_id))
+    return {"text": careplan.draft_note(case)}
+
+
+def _plan_medicines(case_id, wanted):
+    with team.LOCK:
+        case = copy.deepcopy(team._get(case_id))
+    try:
+        if case["findings"] is None:  # still loading in the background
+            case["findings"] = []
+
+        def tell(step):
+            with team.LOCK:
+                now = team.CASES.get(case_id)
+                if now and now["meds_wanted"] == wanted:
+                    now["meds"] = {"status": "loading", "step": step}
+        got = {"status": "ready", **careplan.medicines(case, tell)}
+    except llm.LLMError as e:
+        got = {"status": "error", "error": str(e)}
+    except Exception:  # a background job has no one to raise to
+        got = {"status": "error", "error": "We couldn't work out the medicines."}
+    with team.LOCK:
+        case = team.CASES.get(case_id)
+        if case and case["meds_wanted"] == wanted:
+            case["meds"] = got
+
+
+@app.post("/cases/{case_id}/medicines", status_code=202)
+def plan_medicines(case_id: str, later: BackgroundTasks):
+    """Start working out the medicines. Does nothing if they are already done for these results."""
+    with team.LOCK:
+        case = team._get(case_id)
+        seen = len(case["risk_history"])
+        if (case.get("meds") or {}).get("status") not in ("loading", "ready") or case.get("meds_for") != seen:
+            case["meds"], case["meds_for"], case["accepted"] = {"status": "loading"}, seen, {}
+            case["meds_wanted"] = case.get("meds_wanted", 0) + 1
+            later.add_task(_plan_medicines, case_id, case["meds_wanted"])
+        return team._view(case)
+
+
+class MedicineChoice(BaseModel):
+    id: str = Field(..., max_length=80)
+    choice: Literal["accept", "skip", "none"]
+
+
+@app.post("/cases/{case_id}/medicines/choice")
+def choose_medicine(case_id: str, body: MedicineChoice):
+    """Nothing happens to a patient until the doctor says yes to it."""
+    with team.LOCK:
+        case = team._get(case_id)
+        chosen = case.setdefault("accepted", {})
+        if body.choice == "none":
+            chosen.pop(body.id, None)
+        else:
+            chosen[body.id] = body.choice
+        return team._view(case)
+
+
+class Plan(BaseModel):
+    plan: Literal["treat", "watch", "rule_out"] | None
+    reason: str = Field("", max_length=2000)
+
+
+@app.post("/cases/{case_id}/plan")
+def set_plan(case_id: str, body: Plan):
+    with team.LOCK:
+        case = team._get(case_id)
+        case["plan"], case["plan_reason"] = body.plan, body.reason
+        return team._view(case)
 
 
 class Outcome(BaseModel):
@@ -227,7 +333,7 @@ def set_outcome(case_id: str, body: Outcome):
 def reopen(case_id: str):
     with team.LOCK:
         case = team._get(case_id)
-        case["outcome"] = None
+        case["outcome"] = case["plan"] = None
         return team._view(case)
 
 

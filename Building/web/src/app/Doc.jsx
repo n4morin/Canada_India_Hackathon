@@ -1,6 +1,6 @@
 import { cn } from "cn";
 
-const clean = (s) => s.replace(/\*\*|\\(?=[.()*_-])/g, "").replace(/#+\s/g, "");
+const clean = (s) => s.replace(/[₀-₉]/g, (d) => "₀₁₂₃₄₅₆₇₈₉".indexOf(d)).replace(/\*\*|\\(?=[.()*_-])/g, "").replace(/#+\s/g, "");
 
 // text[a, b) with the highlighted spans that fall inside it. React escapes everything, so a note is never treated as markup.
 function Run({ text, a, b, spans }) {

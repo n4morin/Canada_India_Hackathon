@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # the saved model need
 import copy  # noqa: E402
 import itertools  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import threading  # noqa: E402
 from typing import Literal  # noqa: E402
 
@@ -209,15 +210,17 @@ def _load_abnormal(case):
 def _load_fit(case, wanted):
     """Work out what each diagnosis would explain. Slow, so it runs after the doctor's note is saved."""
     with LOCK:
-        note, found = case["note"] or "", case.get("abnormal")
-        doctor = "\n\n".join(f"[At {d['hours']:g} h]\n{d['text']}" for d in case["doctor_notes"])
+        note, found, record = case["note"] or "", case.get("abnormal"), copy.deepcopy(case["record"])
+        quotes = copy.deepcopy(case["findings"])  # already read, unless it is still loading
+        doctor = "\n\n".join(f"[At {d['hours']:g} h]\n{d['text']}" for d in case["doctor_notes"]) or case.get("draft") or ""
+        about = (case["doctor_notes"][-1]["text"] if case["doctor_notes"] else doctor).strip()
     try:
-        work = fit.work_out(note, doctor, found)
+        work = fit.work_out(note, doctor, found, record, quotes)
     except llm.LLMError as e:
         work = {"error": str(e)}
     with LOCK:
         if case["fit_wanted"] == wanted:  # a newer note has not been saved meanwhile
-            case["fit"] = work
+            case["fit"], case["fit_about"] = work, about
 
 
 def _fit_view(case):
@@ -233,7 +236,7 @@ def _fit_view(case):
 
 
 def _view(case):
-    out = copy.deepcopy({k: v for k, v in case.items() if k not in ("record", "fit", "fit_wanted", "abnormal")})
+    out = copy.deepcopy({k: v for k, v in case.items() if k not in ("record", "fit", "fit_wanted", "fit_about", "abnormal")})
     out["fit"] = _fit_view(case)
     out["record"] = copy.deepcopy(case["record"])
     out["injury_or_attack"] = clinical.injury_or_attack(case["record"])
@@ -330,13 +333,16 @@ def add_doctor_note(case_id: str, body: DoctorNote, later: BackgroundTasks):
         case["now"] = max(case["now"], hours)
         case["doctor_notes"].append({"text": body.text, "author": body.author, "hours": hours})
         for a in found:
+            if a["check"] == "ecg_not_ischemic" and re.search(r"invert|inversion|q[- ]?wave|st[- ]depression", a["quote"], re.I):
+                continue  # they are describing the ECG's changes, not relying on it being clear
             start, end = reading.locate(a["quote"], body.text) or (None, None)
             case["watches"].append({"id": f"w{next(_watch_ids)}", "quote": a["quote"], "check": a["check"], "due_hours": a["due_hours"],
                                     "note": len(case["doctor_notes"]) - 1, "start": start, "end": end,  # where to highlight it
                                     "author": body.author, "hours": hours, "status": "waiting", "fact": "", "decision": None,
                                     "at_stake": clinical.what_is_at_stake(case["record"], a["check"])})
-        case["fit"], case["fit_wanted"] = None, case["fit_wanted"] + 1
-        later.add_task(_load_fit, case, case["fit_wanted"])
+        if case["fit"] is None or case.get("fit_about") != body.text.strip():  # not already worked out from the draft
+            case["fit"], case["fit_wanted"] = None, case["fit_wanted"] + 1
+            later.add_task(_load_fit, case, case["fit_wanted"])
         alert = _recheck(case)
     _timeout_for_alert(case, alert)
     with LOCK:

@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import clinical
 import llm
+import reading
+from mi_features import egfr_ckd_epi_2021
 from reading import _list, _obj, _pick, _plain, _text, is_negated, is_quoted, locate
 
 MAX_FINDINGS, MAX_OTHERS, VOTES = 12, 2, 3
@@ -36,7 +38,7 @@ DIAGNOSES_SCHEMA = _obj({
                     f"At most {MAX_OTHERS}. Other causes worth checking. First, anything else the doctor blames. Never a heart attack, never the main diagnosis")})
 DIAGNOSES_RULES = """You read a doctor's reasoning about an emergency patient and name the diagnosis they have settled on. You never judge whether they are right.
 Notes are in time order. If the doctor changed their mind, use the latest.
-Names are short and plain: Heart failure, Lung clot, Kidney disease, Pneumonia. Use heart_attack only if the doctor thinks it IS one."""
+Names are short: Heart failure, Pulmonary embolism, Kidney disease, Pneumonia. Use heart_attack only if the doctor thinks it IS one."""
 
 VERDICT_SCHEMA = _obj({
     "explained": _list({"type": "integer"}, "Numbers of the findings this diagnosis commonly produces"),
@@ -51,6 +53,7 @@ Put EVERY numbered finding in exactly one list. Judge each finding by itself.
 Do not say which diagnosis is right."""
 
 _HEART_ATTACK = re.compile(r"heart attack|myocardial infarction|\bn?stemi\b|\bmi\b|\bacs\b|coronary syndrome", re.I)
+_KIDNEYS = re.compile(r"chronic kidney disease|\bCKD\b|chronic renal", re.I)
 _NOT_OURS = re.compile(r"troponin|\becg\b|\bt[- ]?waves?\b|\bq[- ]?waves?\b|\bst[- ](segment|elevation|depression)", re.I)  # handled by the rules below
 
 
@@ -127,15 +130,79 @@ def _vote(diagnosis, findings, turn):
     return out
 
 
-def work_out(note, doctor_text, findings=None):
+# ---- what points to each condition, and away from it ----
+# Fixed medical rules for the conditions most often mistaken for a heart attack. Each pattern is matched against findings
+# quoted from the note, most telling first. (Asked to choose for itself, Cohere said "no chest pain" points to a heart attack.)
+_YES = r"^(?!No )(?!.*\b(not|normal)\b).*"  # the finding is there, not ruled out
+EVIDENCE = [
+    (r"heart failure", [r"NT-?proBNP|\bBNP", r"crackles|rales", _YES + r"pulmonary.*(congestion|o?edema)", r"JVP (is )?elevated|elevated JVP|raised JVP", _YES + r"(orthopnea|pillows)", _YES + r"(leg swelling|pitting|peripheral o?edema)", r"^Congestive heart failure"],
+     [r"^No (leg swelling|peripheral o?edema)", r"JVP not elevated", r"^No orthopnea", r"chest clear|lungs clear"]),
+    (r"embol|lung clot|\bPE\b", [r"calf|unilateral|one leg", r"Heart rate 1\d\d", r"SpO2 (8\d|9[0-4])", r"^(Lightheaded|Faint|Syncope)", r"cancer|malignancy|recent surgery|immobil", r"pleuritic"],
+     [r"^Heart rate \d\d\b(?!\d)", r"^No leg swelling", r"^No chest pain"]),
+    (r"kidney|renal", [r"^Chronic kidney disease", r"Kidney function \(eGFR\) [1-5]?\d$"], []),
+    (r"pneumonia|chest infection", [_YES + r"fever", _YES + r"cough", _YES + r"consolidation", r"White blood cell count 1[1-9]"], [r"^No (fever|recent infect)", r"^No cough", r"^No focal consolidation", r"chest clear"]),
+    (r"dissection", [r"tearing|ripping", r"back pain", r"widened mediastinum", r"unequal pulses"], [r"^No chest pain", r"mediastinum.*normal"]),
+    (r"asthma|copd", [r"^Asthma|COPD", r"wheez", _YES + r"cough"], [r"crackles", r"chest clear", r"^No cough"]),
+    (r"anxiety|panic", [r"^Palpitations", r"anxi|panic", r"SpO2 9[6-9]|SpO2 100"], [r"SpO2 (8\d|9[0-4])", r"crackles"]),
+    (r"arrhythmia|fibrillation|palpitation|tachycardia", [r"^Palpitations", r"irregular", r"Heart rate 1\d\d"], [r"regular heart rhythm|sinus rhythm", r"^Heart rate \d\d\b(?!\d)"]),
+]
+
+COMPARE_SCHEMA = _obj({"points_to": _list(_text(), "2 or 3 findings, word for word"), "points_away": _list(_text(), "1 to 3 findings, word for word. Normal and absent ones count")})
+COMPARE_RULES = """You are an experienced emergency doctor weighing one condition. Quote the findings that make it more likely than other causes, and the ones that make it less likely.
+- Skip findings that fit almost any illness. If nothing points to it, return an empty list.
+- Quote each finding word for word, as short as possible."""
+
+
+def _facts(note, record, quotes=None):
+    """Every finding worth weighing, normal ones included, in the note's own words."""
+    out = []
+    for f in quotes if quotes else reading.read_findings(note) if note else []:
+        if f["category"] in ("medication", "allergy", "not available") or _NOT_OURS.search(f["quote"]):
+            continue
+        for q in re.split(r"(?<=[a-z])\.\s+", re.sub(r"^chest x-?ray:\s*", "", f["quote"], flags=re.I)):
+            m = re.match(r"(?:he |she )?den(?:ies|y|ied)\s+(.+)", q, re.I)
+            out += [f"No {p.strip()}" for p in re.split(r",\s*(?:or\s+)?|\s+or\s+(?=recent)", m[1])] if m else [_tidy(q)]
+    if record:
+        for v in record.get("vitals") or []:
+            if v["type"] == "hr" and not v["hours"]:
+                out.append(f"Heart rate {v['value']:g}")
+        creatinine = next((l["value"] for l in record["labs"] if l["test"] == "creatinine"), None)
+        if creatinine:
+            out.append(f"Kidney function (eGFR) {egfr_ckd_epi_2021(creatinine, record['age'], record['sex'] == 'F'):.0f}")
+    return list(dict.fromkeys(_tidy(x) for x in out if x))
+
+
+def compare(names, note, record, quotes=None):
+    """[(points to, points away)] for each condition, in order."""
+    known = _facts(note, record, quotes)
+    first = lambda patterns: list(dict.fromkeys(hit for p in patterns for hit in [next((f for f in known if re.search(p, f, re.I)), None)] if hit))[:3]  # noqa: E731
+    out = []
+    for name in names:
+        rule = next((r for r in EVIDENCE if re.search(r[0], name, re.I)), None)
+        if rule or _HEART_ATTACK.search(name) or not note:
+            out.append((first(rule[1]), first(rule[2])) if rule else ([], []))
+            continue
+        got = llm.ask_json(COMPARE_RULES, f"Generate JSON.\n\nCONDITION: {name}\n\nRECORD:\n{note}", COMPARE_SCHEMA)
+        quoted = lambda key: [_tidy(q) for q in got.get(key) or [] if is_quoted(q, note)][:3]  # noqa: E731
+        out.append((quoted("points_to"), quoted("points_away")))
+    return out
+
+
+def work_out(note, doctor_text, findings=None, record=None, quotes=None):
     """The slow part: what each diagnosis would explain."""
     with ThreadPoolExecutor(max_workers=8) as pool:
         job = None if findings is not None else pool.submit(read_findings, note)
         diagnoses = read_diagnoses(doctor_text, note)
+        if _KIDNEYS.search(note) and not any(re.search(r"kidney|renal", d["name"], re.I) for d in diagnoses):
+            # The classic trap: weak kidneys keep troponin high all the time, so always compare against them.
+            diagnoses.append({"name": "Chronic kidney disease", "kind": "long_standing", "can_injure_heart": True, "yours": False, "quote": ""})
         findings = findings if findings is not None else job.result()
+        compared = pool.submit(compare, [d["name"] for d in diagnoses], note, record, quotes)
         asked = [(d, [pool.submit(_vote, d, findings, turn) for turn in range(VOTES)]) for d in diagnoses]
         for d, jobs in asked:
             d["verdicts"] = _verdicts(d, [j.result() for j in jobs])
+        for d, (to, away) in zip(diagnoses, compared.result()):
+            d["points_to"], d["points_away"] = to, away
     return {"findings": findings, "diagnoses": diagnoses}
 
 
@@ -179,7 +246,11 @@ def show(work, record, note):
         for f in findings:
             fit, why = _troponin_fit(d, f["id"]) if f["id"] in trop_ids else d["verdicts"].get(f["id"], ("possible", ""))
             fits[f["id"]] = {"fit": fit, "why": why}
-        diagnoses.append({"name": d["name"], "yours": d["yours"], "quote": d["quote"], "fits": fits})
+        texts = {f["id"]: f["text"] for f in findings}
+        tests = [f["id"] for f in findings if f["id"] in trop_ids or f["id"] in ECG_SIGNS]
+        points_to = ([texts["trop_raised"]] if "trop_raised" in trop_ids and d["kind"] == "long_standing" and d["can_injure_heart"] else []) + (d.get("points_to") or [])
+        points_away = [texts[i] for i in sorted(tests, key=lambda i: i not in trop_ids) if fits[i]["fit"] == "not_explained"] + (d.get("points_away") or [])
+        diagnoses.append({"name": d["name"], "yours": d["yours"], "quote": d["quote"], "fits": fits, "points_to": points_to[:3], "points_away": points_away[:4]})
     return {"findings": findings, "diagnoses": diagnoses}
 
 

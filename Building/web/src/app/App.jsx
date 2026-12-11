@@ -15,6 +15,7 @@ import { LearningReport, OverrideLog } from "./Records";
 import Retest from "./Retest";
 import Sidebar from "./Sidebar";
 import Stepper, { STEPS } from "./Stepper";
+import Treat from "./Treat";
 
 const HOME = { kind: "home" };
 const READ_TIME = 1000; // show the note being read for at least this long
@@ -73,7 +74,8 @@ export default function App() {
     try {
       const board = await tick(true);
       const step = board.find((r) => r.id === caseId)?.step;
-      setScreen(to || (step === "done" ? "decide" : step) || "record");
+      const c = board.find((r) => r.id === caseId);
+      setScreen(to || (step === "done" ? (c?.plan === "treat" ? "treat" : "decide") : step) || "record");
     } catch (e) { say(e.message); }
   }, [go, say, tick]);
 
@@ -114,13 +116,17 @@ export default function App() {
   }, [say, tick]);
 
   const c = place.kind === "case" ? data?.c : null;
-  const working = jobs.some((j) => j.status === "reading") || c?.fit?.status === "loading";
+  const working = jobs.some((j) => j.status === "reading") || c?.fit?.status === "loading" || c?.meds?.status === "loading";
   useEffect(() => {
     let lost = false;
     const t = setInterval(() => tick().then(() => { lost = false; }, () => { if (!lost) say("Lost contact with the server."); lost = true; }), working ? 400 : 1500);
     return () => clearInterval(t);
   }, [working, tick, say]);
   useEffect(() => { if (place.kind === "log") api("/overrides").then(setLog); }, [place, rows]);
+
+  // Get the medicines ready in the background, so they're waiting by the time they're needed.
+  const likely = c && c.checked && !c.outcome && (troponins(c.record).length > 1 || screen === "decide") && shownTier(c.risk.tier, troponins(c.record).length > 0) === "act" ? `${c.id}:${c.risk_history.length}` : "";
+  useEffect(() => { if (likely) api(`/cases/${likely.split(":")[0]}/medicines`, null, "POST").catch(() => {}); }, [likely]);
 
   // Files can be dropped anywhere.
   useEffect(() => {
@@ -137,7 +143,7 @@ export default function App() {
   const row = c && rows.find((r) => r.id === c.id);
   const broken = c?.watches.filter((w) => ["broken", "overdue"].includes(w.status) && !w.decision && w.at_stake?.matters) || [];
   const job = place.kind === "job" && jobs.find((j) => j.id === place.id);
-  const next = rows.find((r) => r.id !== place.id && (["record", "assess", "decide"].includes(r.step) || (r.step === "retest" && r.unresolved)));
+  const next = rows.find((r) => r.id !== place.id && (["record", "assess", "decide", "treat"].includes(r.step) || (r.step === "retest" && r.unresolved)));
   const goTo = (step) => { setScreen(step); window.scrollTo({ top: 0, behavior: "instant" }); };
   const tier = c && shownTier(c.risk.tier, troponins(c.record).length > 0);
   const shared = { c, run, busy, broken, setup, goTo };
@@ -186,6 +192,7 @@ export default function App() {
             {c && screen === "assess" && <Assess {...shared} explanation={data.explanation} />}
             {c && screen === "retest" && <Retest {...shared} send={send} />}
             {c && screen === "decide" && <Decide {...shared} next={next} open={open} home={() => go(HOME)} />}
+            {c && screen === "treat" && <Treat {...shared} next={next} open={open} home={() => go(HOME)} />}
           </motion.main>
       </div>
 
