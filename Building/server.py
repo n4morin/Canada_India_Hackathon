@@ -115,6 +115,34 @@ def check_files(files: list[UploadFile] = File(...)):
     return list(ThreadPoolExecutor(max_workers=4).map(one, files))
 
 
+class CheckText(BaseModel):
+    name: str = Field("Text", max_length=120)
+    text: str = Field(..., min_length=1, max_length=30000)
+
+
+class CheckTexts(BaseModel):
+    items: list[CheckText] = Field(..., min_length=1, max_length=20)
+
+
+@app.post("/check/texts")
+def check_texts(body: CheckTexts):
+    """The check stage for text: pasted notes and the examples, checked the same way as files."""
+    return [{"name": i.name, "text": i.text, "error": None, "typos": typos.check_note(i.text)} for i in body.items]
+
+
+def _example(which):
+    """The team's example documents: ('mr_shah_arrival.md', its text) or the repeat result."""
+    source = "mr_shah_repeat_troponin.txt" if which == "result" else "mr_shah_arrival.md"
+    return source, (BACKEND / "examples" / source).read_text(encoding="utf-8")
+
+
+@app.post("/check/example/{which}")
+def check_example(which: Literal["record", "result"]):
+    """The check stage for 'Try it with Mr. Shah': the example note with its medications checked."""
+    source, text = _example(which)
+    return [{"name": source, "text": text, "error": None, "example": which, "typos": typos.check_note(text)}]
+
+
 @app.post("/read_note")
 def read_note(body: team.Note):
     """Note -> proposed record for the doctor to check. Nothing is scored yet."""
@@ -192,14 +220,32 @@ def paste_into_inbox(body: Pasted):
     return inbox.add(body.text, "Pasted text")
 
 
-class PastedMany(BaseModel):
-    texts: list[str] = Field(..., min_length=1, max_length=20)
+class CheckedItem(BaseModel):
+    text: str = Field(..., min_length=20, max_length=30000)
+    example: Literal["record", "result"] | None = None
 
 
-@app.post("/inbox/texts", status_code=202)
-def paste_many_into_inbox(body: PastedMany):
-    """The check stage's corrected texts, one job each."""
-    return [inbox.add(t, "Checked text") for t in body.texts]
+class InboxChecked(BaseModel):
+    items: list[CheckedItem] = Field(..., min_length=1, max_length=20)
+
+
+def _example_saved(which, text):
+    """The team's saved reading of an unedited example, so the demo doesn't need the LLM."""
+    if which not in ("record", "result") or text != _example(which)[1]:
+        return None
+    facts = json.loads((BACKEND / "examples" / "mr_shah.expected.json").read_text(encoding="utf-8"))
+    if which == "result":
+        repeat = next(lab for lab in facts["labs"] if lab["test"] == "troponin" and lab["hours"] > 0)
+        return {"hours": repeat["hours"], "labs": [repeat]}
+    facts["labs"] = [l for l in facts["labs"] if l["value"] != 342]  # the repeat has not happened yet
+    record, evidence, problems = reading._to_patient(facts, text)
+    return {"record": record, "evidence": evidence, "problems": problems}
+
+
+@app.post("/inbox/checked", status_code=202)
+def checked_into_inbox(body: InboxChecked):
+    """The check stage's corrected texts, one job each. An unedited example keeps its saved reading."""
+    return [inbox.add(i.text, "Checked text", parsed=_example_saved(i.example, i.text)) for i in body.items]
 
 
 @app.post("/inbox/example/{which}", status_code=202)

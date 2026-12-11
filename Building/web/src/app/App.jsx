@@ -111,6 +111,19 @@ export default function App() {
     if (docs?.length) { setCheckDocs(docs); go({ kind: "check" }); }
   }, [go, run]);
 
+  // So do pasted text and the example note: the check stage sits between every entry and the reading.
+  const checkText = useCallback(async (text) => {
+    let docs = null;
+    await run(async () => { docs = await api("/check/texts", { items: [{ name: "Pasted text", text }] }, "POST"); });
+    if (docs?.length) { setCheckDocs(docs); go({ kind: "check" }); }
+  }, [go, run]);
+
+  const checkExample = useCallback(async (which) => {
+    let docs = null;
+    await run(async () => { docs = await api(`/check/example/${which}`, null, "POST"); });
+    if (docs?.length) { setCheckDocs(docs); go({ kind: "check" }); }
+  }, [go, run]);
+
   useEffect(() => {
     Promise.all([api("/ui/options"), api("/model/info"), api("/guidelines"), tick()])
       .then(([options, info, guidelines]) => setSetup({ options, info, guidelines })).catch((e) => say(e.message));
@@ -187,7 +200,7 @@ export default function App() {
         {/* No fade-out: the last patient's buttons must be gone the moment another is opened. */}
           <motion.main key={place.kind + (place.id || "") + (c ? screen : "")} className="flex flex-1 flex-col"
             initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.12 }}>
-            {place.kind === "home" && <Home send={send} busy={busy} check={checkFiles} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
+            {place.kind === "home" && <Home busy={busy} check={checkFiles} checkText={checkText} checkExample={checkExample} byHand={() => go({ kind: "form" })} hasPatients={rows.length > 0} />}
             {place.kind === "job" && <Reading job={job} byHand={(text) => go({ kind: "form", fix: { note: text } })} />}
             {place.kind === "check" && checkDocs && <Check docs={checkDocs} send={send} busy={busy} byHand={() => go({ kind: "form" })} />}
             {place.kind === "form" && <div className="mx-auto w-full max-w-6xl p-5 sm:p-8"><Intake options={setup.options} llm={setup.options.llm_key} run={run} done={formDone(place.fix?.id)} start={place.fix} /></div>}

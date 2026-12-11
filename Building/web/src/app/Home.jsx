@@ -6,9 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import Doc from "./Doc";
 
-// Where records arrive. Picking or dropping files only lists them; nothing is
-// sent until "Scan". (Dropping anywhere else in the app still sends at once.)
-export default function Home({ send, busy, check, byHand, hasPatients }) {
+// Where records arrive. Every way in — files, pasted text, or the example — goes to the
+// check stage first, where possible typos are corrected before anything is extracted.
+export default function Home({ busy, check, checkText, checkExample, byHand, hasPatients }) {
   const files = useRef(null);
   const [paste, setPaste] = useState(null);
   const [queue, setQueue] = useState([]);
@@ -57,7 +57,7 @@ export default function Home({ send, busy, check, byHand, hasPatients }) {
       ) : (
         <div className="space-y-3">
           <Textarea autoFocus aria-label="Patient record" rows={12} className="max-h-[50vh] min-h-64" placeholder="Paste the admission note" value={paste} onChange={(e) => setPaste(e.target.value)} />
-          <div className="flex gap-2"><Button disabled={busy || paste.trim().length < 20} onClick={() => send("/inbox/text", { text: paste })}>Read it</Button><Button variant="ghost" onClick={() => setPaste(null)}>Cancel</Button></div>
+          <div className="flex gap-2"><Button disabled={busy || paste.trim().length < 20} onClick={() => checkText(paste)}>Check it</Button><Button variant="ghost" onClick={() => setPaste(null)}>Cancel</Button></div>
         </div>
       )}
       <input ref={files} data-testid="files" type="file" multiple hidden accept=".pdf,.docx,.txt,.md" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
@@ -79,7 +79,7 @@ export default function Home({ send, busy, check, byHand, hasPatients }) {
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
           <button className="hover:text-foreground" onClick={() => setPaste("")}>Paste text</button>
           <button className="hover:text-foreground" onClick={byHand}>Type it in</button>
-          <button className="text-foreground underline underline-offset-4 sm:ml-auto" disabled={busy} onClick={() => send("/inbox/example/record")}>Try it with Mr. Shah</button>
+          <button className="text-foreground underline underline-offset-4 sm:ml-auto" disabled={busy} onClick={() => checkExample("record")}>Try it with Mr. Shah</button>
         </div>
       )}
     </div>

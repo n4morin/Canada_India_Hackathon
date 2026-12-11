@@ -35,8 +35,8 @@ export default function Check({ docs, send, byHand, busy }) {
   }), [docs, edits, gone]);
 
   const doc = shown[Math.min(at, shown.length - 1)];
-  const texts = shown.filter((d) => !d.error && (d.text || "").trim().length >= 20).map((d) => d.text);
-  const read = () => send("/inbox/texts", { texts });
+  const items = shown.filter((d) => !d.error && (d.text || "").trim().length >= 20).map((d) => ({ text: d.text, example: d.example || null }));
+  const read = () => send("/inbox/checked", { items });
   const [box, setBox] = useState(null); // the correction card: {typo, top, left}
   const open = (typo, e) => {
     const r = e.target.getBoundingClientRect(), c = card.current.getBoundingClientRect();
@@ -49,7 +49,7 @@ export default function Check({ docs, send, byHand, busy }) {
 
   return (
     <Screen title="Check the reading" lead="Yellow marks are possible typos: medication names RxNorm doesn't recognise. Click one to see the correction. Nothing is read until you continue."
-      action={texts.length ? (texts.length === 1 ? "Read the note" : `Read ${texts.length} notes`) : null} onAction={read} disabled={busy}
+      action={items.length ? (items.length === 1 ? "Read the note" : `Read ${items.length} notes`) : null} onAction={read} disabled={busy}
       extra={<Button size="lg" variant="ghost" onClick={byHand}>Type it in</Button>}>
       {shown.length > 1 && (
         <div className="flex flex-wrap gap-2">
