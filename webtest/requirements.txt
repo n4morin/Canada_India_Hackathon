@@ -1,0 +1,10 @@
+# Shiny for Python web framework: https://shiny.posit.co/py/
+shiny
+
+# Official Cohere Python SDK (Chat API v2 support):
+# https://docs.cohere.com/reference/chat
+cohere
+
+# Optional convenience: loads CO_API_KEY from a .env file.
+# app.py works without it; install to enable .env support.
+python-dotenv
