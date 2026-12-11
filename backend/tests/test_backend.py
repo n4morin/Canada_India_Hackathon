@@ -1,4 +1,4 @@
-"""    python -m pytest -q         (from backend/; no network needed, Cohere is faked)"""
+﻿"""    python -m pytest -q         (from backend/; no network needed, Cohere is faked)"""
 import copy
 import json
 import sys
@@ -11,6 +11,8 @@ BACK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACK))
 import diagnostic_timeout  # noqa: E402
 import fit  # noqa: E402
+import guideline_check  # noqa: E402
+import web_search  # noqa: E402
 import llm  # noqa: E402
 import main  # noqa: E402
 import reading  # noqa: E402
@@ -63,6 +65,7 @@ def api(monkeypatch):
             return {"explained": [n("sweating")], "possible": [n("Inverted T")], "not_explained": [{"finding": n("Pathological Q"), "why": "No scar"}, {"finding": 99, "why": "x"}]}
         return {"assumptions": [{"quote": q, "check": c, "due_hours": d} for q, c, d in FOUND]}
     monkeypatch.setattr(llm, "ask_json", fake)
+    monkeypatch.setattr(diagnostic_timeout, "GUIDELINE_CHECK", False)  # tested on its own below, with its own fakes
     main.CASES.clear()
     return TestClient(main.app)
 
@@ -229,8 +232,9 @@ class _FakeCohere:
     def __init__(self, busy_times):
         self.busy_times, self.calls = busy_times, 0
 
-    def chat(self, **_):
+    def chat(self, **kwargs):
         self.calls += 1
+        self.last_request = kwargs
         if self.calls <= self.busy_times:
             raise llm.TooManyRequestsError(body=None)
         text = type("Text", (), {"type": "text", "text": '{"ok": true}'})()
@@ -258,6 +262,21 @@ def test_rate_limit_gives_up_with_a_clear_error(real_llm, monkeypatch):
     assert fake.calls == len(llm.RETRY_WAITS) + 1
 
 
+@pytest.mark.parametrize("model, sends_thinking", [("command-a-plus-05-2026", True),
+                                                    ("command-a-03-2025", False),
+                                                    ("north-internal-experimental", False)])
+def test_thinking_cap_goes_only_to_models_that_accept_it(real_llm, monkeypatch, model, sends_thinking):
+    # Command A+ refuses requests with thinking switched off; older models refuse the setting entirely.
+    fake = _FakeCohere(busy_times=0)
+    monkeypatch.setattr(llm, "_client", fake)
+    monkeypatch.setattr(llm, "MODEL", model)
+    llm.ask_json("s", "u", {})
+    if sends_thinking:
+        assert fake.last_request["thinking"] == {"type": "enabled", "token_budget": llm.THINKING_BUDGET}
+    else:
+        assert "thinking" not in fake.last_request
+
+
 def test_half_written_cache_is_ignored(real_llm, monkeypatch, tmp_path):
     monkeypatch.setattr(llm, "USE_CACHE", True)
     monkeypatch.setattr(llm, "CACHE", tmp_path)
@@ -274,7 +293,7 @@ def test_alert_comes_with_a_diagnostic_timeout(api):
     cid = start(api)
     out = result(api, cid, 3, **trop(342))
     t = out["alert"]["diagnostic_timeout"]
-    assert t["label"] == "DRAFT – requires clinician approval"
+    assert t["label"] == "DRAFT â€“ requires clinician approval"
     # the number comes from the model, not the agents
     assert t["model"]["probability"] == out["case"]["risk"]["probability"]
     claims = [p["claim"] for p in t["for_heart_attack"]]
@@ -394,3 +413,167 @@ def test_heart_attack_is_listed_once(monkeypatch, name, kind):
     monkeypatch.setattr(llm, "ask_json", lambda *_: reply)
     got = fit.read_diagnoses("I think so.", "")
     assert [(d["name"], d["kind"], d["yours"]) for d in got] == [("Heart attack", "heart_attack", True)]
+# ---- guideline check ----
+PASSAGES = [
+    {"id": "q-waves", "org": "ESC", "year": 2018, "title": "Universal definition", "section": "ECG", "verified": True,
+     "quote": "Pathological Q waves are a sign of prior myocardial infarction.", "summary": ""},
+    {"id": "rule-out", "org": "ACC/AHA", "year": 2021, "title": "Chest pain", "section": "Troponin", "verified": True,
+     "quote": "A single hs-cTn value below the limit of quantitation can rule out myocardial infarction.", "summary": ""},
+    {"id": "unchecked", "org": "CCS", "year": 2020, "title": "ACS", "section": "", "verified": False, "quote": "", "summary": "x"},
+]
+
+
+def _answer(verdict, ids, quote="Pathological Q waves are a sign of prior myocardial infarction.", reason="The passage says so."):
+    text = f"VERDICT: {verdict}\nQUOTE: {quote}\nREASON: {reason}"
+    return {"text": text, "citations": [{"text": reason, "ids": ids}] if ids else []}
+
+
+@pytest.fixture()
+def library(tmp_path, monkeypatch):
+    (tmp_path / "passages.json").write_text(json.dumps(PASSAGES), encoding="utf-8")
+    monkeypatch.setattr(guideline_check, "LIBRARY_DIR", tmp_path)
+    monkeypatch.setattr(llm, "ask_json", lambda system, user, schema, model=None: {"questions": ["q"] * user.count("\n")})
+    monkeypatch.setattr(llm, "embed", lambda texts, input_type: [[1.0, 0.0] for _ in texts])
+    monkeypatch.setattr(web_search, "enabled", lambda: False)  # the web is tested separately below
+    return tmp_path
+
+
+def _judge(monkeypatch, answer):
+    """Fake the North judge. Returns the list of models it was asked with."""
+    calls = []
+    def ask(system, user, documents, model=None, budget=None):
+        calls.append(model)
+        return answer
+    monkeypatch.setattr(llm, "ask_with_documents", ask)
+    return calls
+
+
+def test_only_verified_passages_are_in_the_library(library):
+    (library / "pdf_passages.json").write_text(json.dumps([{**PASSAGES[0], "id": "from-pdf"}]), encoding="utf-8")
+    assert [p["id"] for p in guideline_check.load_library()] == ["q-waves", "rule-out", "from-pdf"]
+
+
+def test_a_cited_supported_test_becomes_a_next_step(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(0, 0.8), (1, 0.1)])
+    calls = _judge(monkeypatch, _answer("SUPPORTED", ["q-waves"]))
+    out = guideline_check.check([{"kind": "test", "statement": "Repeat ECG for Q waves", "for": "deciding test"}])
+    assert calls == [llm.FAST_MODEL]  # one judge, the fast North model
+    (item,) = out["items"]
+    assert item["verdict"] == "supported" and [s["id"] for s in item["sources"]] == ["q-waves"]
+    assert item["sources"][0]["quote"] == PASSAGES[0]["quote"]
+    assert out["next_steps"] == [{"test": "Repeat ECG for Q waves", "evidence": PASSAGES[0]["quote"], "citations": ["q-waves"]}]
+
+
+def test_nothing_relevant_means_no_judge_is_asked(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(0, 0.05), (1, 0.01)])
+    calls = _judge(monkeypatch, _answer("SUPPORTED", ["q-waves"]))
+    out = guideline_check.check([{"kind": "claim", "statement": "Sweating is a symptom"}])
+    assert out["items"][0]["verdict"] == "no_guideline" and calls == [] and out["next_steps"] == []
+
+
+def test_a_quote_from_a_passage_that_was_not_shortlisted_does_not_count(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(1, 0.8)])  # only the rule-out passage
+    _judge(monkeypatch, _answer("SUPPORTED", []))  # quotes the Q-wave passage, which it was never shown
+    out = guideline_check.check([{"kind": "test", "statement": "Echo"}])
+    assert out["items"][0]["verdict"] == "no_guideline" and out["next_steps"] == []
+
+
+def test_the_quote_is_enough_when_cohere_returns_no_citations(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(0, 0.8)])
+    _judge(monkeypatch, _answer("SUPPORTED", []))
+    item = guideline_check.check([{"kind": "claim", "statement": "Q waves"}])["items"][0]
+    assert item["verdict"] == "supported" and [s["id"] for s in item["sources"]] == ["q-waves"]
+
+
+def test_contradicted_is_shown_but_never_a_next_step(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(1, 0.7)])
+    _judge(monkeypatch, _answer("CONTRADICTED", ["rule-out"], PASSAGES[1]["quote"]))
+    out = guideline_check.check([{"kind": "test", "statement": "Single troponin rules in"}])
+    assert out["items"][0]["verdict"] == "contradicted" and out["items"][0]["sources"] and out["next_steps"] == []
+
+
+def test_guideline_reason_with_a_dose_is_dropped(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(0, 0.8)])
+    _judge(monkeypatch, _answer("SUPPORTED", ["q-waves"], reason="Give aspirin 160 mg."))
+    assert guideline_check.check([{"kind": "claim", "statement": "Q waves"}])["items"][0]["reason"] == ""
+
+
+def test_timeout_includes_the_guideline_check(api, monkeypatch):
+    monkeypatch.setattr(diagnostic_timeout, "GUIDELINE_CHECK", True)
+    seen = []
+    monkeypatch.setattr(guideline_check, "check", lambda items: seen.extend(items) or {"items": [], "next_steps": []})
+    cid = start(api)
+    out = api.post(f"/cases/{cid}/diagnostic_timeout").json()
+    assert out["guideline_check"] == {"items": [], "next_steps": []}
+    kinds = [i["kind"] for i in seen]
+    assert "claim" in kinds and "test" in kinds  # claims and tests (including the deciding test) are all checked
+
+
+def test_guideline_check_failure_keeps_the_debate(api, monkeypatch):
+    monkeypatch.setattr(diagnostic_timeout, "GUIDELINE_CHECK", True)
+    def down(items):
+        raise llm.LLMError("Cohere request failed")
+    monkeypatch.setattr(guideline_check, "check", down)
+    out = api.post(f"/cases/{start(api)}/diagnostic_timeout").json()
+    assert out["guideline_check"] == {"error": "Cohere request failed"} and out["for_heart_attack"]
+
+
+def test_a_quote_that_is_not_in_the_cited_passage_does_not_count(library, monkeypatch):
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(0, 0.8)])
+    _judge(monkeypatch, _answer("SUPPORTED", ["q-waves"], quote="Q waves always mean an acute heart attack."))
+    out = guideline_check.check([{"kind": "test", "statement": "ECG"}])
+    assert out["items"][0]["verdict"] == "no_guideline" and out["next_steps"] == []
+
+
+EXA_RESULTS = [
+    {"url": "https://www.onlinecjc.ca/article/ccs-acs", "title": "CCS ACS guideline", "publishedDate": "2020-05-01",
+     "highlights": ["Echocardiography is recommended to assess regional wall motion."]},
+    {"url": "https://someblog.com/heart", "title": "My heart blog", "highlights": ["Echo is great."]},  # not trusted
+    {"url": "https://onlinecjc.ca.evil.com/x", "title": "Look-alike", "highlights": ["Echo."]},  # look-alike domain
+]
+
+
+@pytest.mark.parametrize("url, trusted", [
+    ("https://www.onlinecjc.ca/article/x", True), ("https://ccs.ca/guidelines", True), ("https://www.ahajournals.org/doi/1", True),
+    ("https://academic.oup.com/eurheartj/article/40", True), ("https://academic.oup.com/other-journal/1", False),
+    ("https://onlinecjc.ca.evil.com/x", False), ("https://notccs.ca/x", False), ("https://someblog.com/heart", False)])
+def test_only_trusted_sites_count(url, trusted):
+    assert web_search._is_trusted(url) is trusted
+
+
+def test_web_results_join_the_check_and_untrusted_ones_are_dropped(library, monkeypatch):
+    monkeypatch.setenv("EXA_API_KEY", "test-key")
+    monkeypatch.setattr(web_search, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "USE_CACHE", False)
+    sent = []
+    def exa(url, json, headers, timeout):
+        sent.append(json)
+        return type("R", (), {"status_code": 200, "json": lambda self: {"results": EXA_RESULTS}})()
+    monkeypatch.setattr(web_search.httpx, "post", exa)
+    seen = []
+    def rerank(q, texts, top_n):
+        seen.extend(texts)
+        return [(len(texts) - 1, 0.9)]  # the web passage is last, after the library ones
+    monkeypatch.setattr(llm, "rerank", rerank)
+    quote = EXA_RESULTS[0]["highlights"][0]
+    web_id = web_search._to_passage(EXA_RESULTS[0])["id"]
+    _judge(monkeypatch, _answer("SUPPORTED", [web_id], quote))
+    out = guideline_check.check([{"kind": "test", "statement": "Echocardiogram for wall motion", "for": "deciding test"}])
+    (body,) = sent
+    assert out["web_search"] == "on" and body["query"] == web_search.OFFICIAL_SOURCE + "q"  # only the general question
+    assert body["objective"] and body["contents"] == {"highlights": True} and "numResults" not in body
+    assert not any("blog" in t or "Look-alike" in t for t in seen)
+    (source,) = out["items"][0]["sources"]
+    assert source["origin"] == "web" and source["org"] == "onlinecjc.ca"
+    assert out["next_steps"][0]["citations"] == [web_id]
+
+
+def test_web_failure_falls_back_to_the_library(library, monkeypatch):
+    monkeypatch.setattr(web_search, "enabled", lambda: True)
+    def down(question):
+        raise web_search.WebSearchError("Exa search failed (status 500)")
+    monkeypatch.setattr(web_search, "search", down)
+    monkeypatch.setattr(llm, "rerank", lambda q, texts, top_n: [(0, 0.8)])
+    _judge(monkeypatch, _answer("SUPPORTED", ["q-waves"]))
+    out = guideline_check.check([{"kind": "claim", "statement": "Q waves"}])
+    assert out["web_search"].startswith("failed") and out["items"][0]["verdict"] == "supported"

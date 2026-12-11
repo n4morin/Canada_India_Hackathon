@@ -17,26 +17,23 @@ Safety rules, enforced in code (not just asked for in the prompts):
   - No treatment steps at all: only a test that would tell the diagnoses apart.
   - Everything is labelled as a draft for the clinician.
 """
-import re
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import clinical
+import guideline_check
 import llm
 import risk
 from reading import _list, _obj, _pick, _text, is_quoted
+from safety import is_safe_text
 
 LABEL = "DRAFT – requires clinician approval"
+GUIDELINE_CHECK = os.environ.get("GUIDELINE_CHECK", "1") != "0"  # set to 0 to skip the guideline check
 MAX_POINTS = 5
 MAX_ALTERNATIVES = 3
 
-# Free text from an agent is dropped if it talks about risk in numbers or chances (the ML model owns those),
-# or gives a dose. A plain finding like "SpO2 94%" is fine and is not caught.
-_NUMBERS_WE_OWN = re.compile(r"\bprobabilit|\blikelihood\b|\bodds\b|\bchances?\b|\bper ?cent\b|\d\s*%\s*(risk|chance)|\brisk (of|is|at) \d", re.I)
-_DOSE = re.compile(r"\b\d+(\.\d+)?\s*(mg|mcg|µg|g|units?|iu|ml|mmol)\b(?!\s*/)", re.I)
-
-
-def _is_safe_text(text):
-    return bool(text.strip()) and not _NUMBERS_WE_OWN.search(text) and not _DOSE.search(text)
+# Free text from an agent is dropped if it states a risk number or a dose (see safety.py).
+_is_safe_text = is_safe_text
 
 
 # ---- what each agent must return ----
@@ -205,6 +202,31 @@ def run(case):
     deciding_test = judge.get("deciding_test") or ""
     if not _is_safe_text(deciding_test):
         deciding_test = ""
+    return {
+        **_result(case, score, points, alternatives, judge, deciding_test, dropped),
+        "guideline_check": _guideline_check(points, alternatives, deciding_test),
+    }
+
+
+def _guideline_check(points, alternatives, deciding_test):
+    """Check every claim and test against the guideline library (see guideline_check.py).
+    A failure here doesn't throw away the debate: the error is shown in its place."""
+    if not GUIDELINE_CHECK:
+        return None
+    items = [{"kind": "claim", "statement": p["claim"]} for p in points]
+    tests = [(a["distinguishing_test"], a["diagnosis"]) for a in alternatives] + [(deciding_test, "deciding test")]
+    seen = set()
+    for test, purpose in tests:
+        if test and test not in seen:
+            seen.add(test)
+            items.append({"kind": "test", "statement": test, "for": purpose})
+    try:
+        return guideline_check.check(items)
+    except llm.LLMError as e:
+        return {"error": str(e)}
+
+
+def _result(case, score, points, alternatives, judge, deciding_test, dropped):
     return {
         "label": LABEL,
         "hours": case["now"],

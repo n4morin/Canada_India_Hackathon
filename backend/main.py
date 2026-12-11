@@ -1,4 +1,4 @@
-"""Heart attack backend.
+﻿"""Heart attack backend.
 
     uvicorn main:app --port 8001          (from this folder)
 
@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, model_validator  # noqa: E402
 import clinical  # noqa: E402
 import diagnostic_timeout  # noqa: E402
 import fit  # noqa: E402
+import med_suggestions  # noqa: E402
 import llm  # noqa: E402
 import reading  # noqa: E402
 import risk  # noqa: E402
@@ -283,7 +284,7 @@ def create_case(body: NewCase, later: BackgroundTasks):
     case = {"id": f"c{next(_case_ids)}", "label": body.label,
             "now": max([0] + [x["hours"] or 0 for x in record["labs"] + record["vitals"]]),
             "record": record, "note": body.note, **got, "risk": None, "risk_history": [], "doctor_notes": [], "watches": [], "alerts": [],
-            "timeouts": [], "fit": None, "fit_wanted": 0}
+            "timeouts": [], "fit": None, "fit_wanted": 0, "medications": None}
     _rescore(case, "Arrival")
     with LOCK:
         CASES[case["id"]] = case
@@ -372,6 +373,18 @@ def run_diagnostic_timeout(case_id: str):
     result = diagnostic_timeout.run(snapshot)  # Cohere failure -> 503 via the LLMError handler
     with LOCK:
         _get(case_id)["timeouts"].append(result)
+    return result
+
+
+@app.post("/cases/{case_id}/medications")
+def medication_suggestions(case_id: str):
+    """On demand: medication suggestions shaped by this patient's risk factors, each backed by a
+    guideline sentence found word for word. No doses, no orders; a draft for the clinician."""
+    with LOCK:
+        snapshot = copy.deepcopy(_get(case_id))
+    result = med_suggestions.suggest(snapshot)  # Cohere failure -> 503 via the LLMError handler
+    with LOCK:
+        _get(case_id)["medications"] = result
     return result
 
 

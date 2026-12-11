@@ -1,4 +1,4 @@
-# Hackathon data must never be committed (terms of use: no sharing outside the event)
+﻿# Hackathon data must never be committed (terms of use: no sharing outside the event)
 data/
 *.csv
 
@@ -20,3 +20,9 @@ logs/
 
 # Patient records dropped in for reading
 Building/inbox/
+# Guideline PDFs and the text read from them stay local (publishers' copyright)
+Building/guidelines/pdfs/*.pdf
+Building/guidelines/pdfs/*.pages.json
+Building/guidelines/pdf_passages.json
+
+Building/guidelines/pdfs/*.txt

@@ -1,0 +1,10 @@
+{
+  "esc-acs-2023.txt": {"org": "ESC", "year": 2023, "title": "2023 ESC Guidelines for the management of acute coronary syndromes", "url": "https://academic.oup.com/eurheartj/article/44/38/3720/7243210"},
+  "acc-aha-acs-2025.txt": {"org": "ACC/AHA", "year": 2025, "title": "2025 ACC/AHA/ACEP/NAEMSP/SCAI Guideline for the Management of Patients With Acute Coronary Syndromes", "url": "https://www.jacc.org/doi/10.1016/j.jacc.2024.11.009"},
+  "ccs-antiplatelet-2023.txt": {"org": "CCS/CAIC", "year": 2023, "title": "CCS/CAIC 2023 Focused Update of the Guidelines for the Use of Antiplatelet Therapy", "url": "https://onlinecjc.ca/article/S0828-282X(23)01841-X/fulltext"},
+  "jardiance-monograph.txt": {"org": "Health Canada product monograph", "year": 2024, "title": "JARDIANCE (empagliflozin) Product Monograph, revised 17 January 2024", "url": "https://pdf.hres.ca/dpd_pm/00074306.PDF"},
+  "glp1-periprocedural-2024.txt": {"org": "Multi-society (ASA, AGA, ASMBS, ISPCOP, SAGES)", "year": 2024, "title": "Multi-society clinical practice guidance for the safe use of GLP-1 receptor agonists in the perioperative period", "url": "https://link.springer.com/article/10.1007/s00464-024-11263-2"},
+  "car-contrast-kidney-2022.txt": {"org": "CAR", "year": 2022, "title": "Canadian Association of Radiologists consensus guidelines for the prevention of contrast-associated acute kidney injury", "url": "https://doi.org/10.1177/20543581221097455"},
+  "esur-contrast-aki-part1-2018.txt": {"org": "ESUR", "year": 2018, "title": "Post-contrast acute kidney injury, Part 1 (ESUR Contrast Medium Safety Committee)", "url": "https://doi.org/10.1007/s00330-017-5246-5"},
+  "esur-contrast-aki-part2-2018.txt": {"org": "ESUR", "year": 2018, "title": "Post-contrast acute kidney injury, Part 2: risk stratification, hydration, metformin (ESUR Contrast Medium Safety Committee)", "url": "https://doi.org/10.1007/s00330-017-5247-4"}
+}
