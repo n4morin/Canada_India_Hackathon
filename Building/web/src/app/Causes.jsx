@@ -10,7 +10,7 @@ export default function Causes({ fit }) {
   const items = (list) => list.length ? <ul className="space-y-1">{list.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="text-muted-foreground">Nothing</span>;
   return (
     <section className="space-y-5" data-testid="causes">
-      <h3 className="flex items-center gap-3 text-xl font-medium tracking-tight">Other possible conditions{loading && <LoaderCircle className="size-4 animate-spin text-muted-foreground" />}</h3>
+      <h3 className="flex items-center gap-3 text-xl font-medium tracking-tight">Other possible conditions (differential diagnosis){loading && <LoaderCircle className="size-4 animate-spin text-muted-foreground" />}</h3>
       {!loading && (
         <div className="overflow-hidden rounded-3xl border">
           <div className="hidden grid-cols-3 gap-8 px-6 py-3.5 text-sm text-muted-foreground sm:grid"><span /><span>Points to it</span><span>Points away</span></div>
