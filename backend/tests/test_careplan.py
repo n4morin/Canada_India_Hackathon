@@ -103,3 +103,20 @@ def test_conditions_are_weighed_the_right_way(monkeypatch):
     assert hf == (["Mild bibasilar inspiratory crackles", "Mild pulmonary vascular congestion"], ["No leg swelling", "JVP not elevated", "No orthopnea"])
     assert pe == (["SpO2 94% on room air"], ["Heart rate 98", "No leg swelling", "No chest pain or pressure"])
     assert ckd[0] == ["Chronic kidney disease, stage G3b", "Kidney function (eGFR) 34"] and mi == ([], [])
+
+
+def test_a_slow_answer_is_asked_for_again(monkeypatch):
+    import threading
+
+    import reading
+    stuck, seen = threading.Event(), []
+
+    def fake(system, user, part):
+        seen.append(part)
+        if part is reading.FACTS_PARTS[0] and seen.count(part) == 1:
+            stuck.wait(5)  # the first try hangs
+        return {k: k for k in part["properties"]}
+    monkeypatch.setattr(reading, "SLOW", 0.1)
+    monkeypatch.setattr(reading.llm, "ask_json", fake)
+    assert set(reading._facts("x")) == set(reading.FACTS_SCHEMA["properties"])  # came from the second try
+    stuck.set()

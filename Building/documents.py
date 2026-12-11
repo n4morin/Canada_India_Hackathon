@@ -1,5 +1,6 @@
 """Text from PDF, DOCX and TXT. Everything stays in memory."""
 import io
+from concurrent.futures import ThreadPoolExecutor
 
 import base64
 import mimetypes
@@ -220,7 +221,8 @@ def pdf_to_photo_to_text(data: bytes) -> str:
     and sent to the API, so scanned PDFs work too. Raises CohereParseError on
     failure, like the rest of the functions in this section.
     """
-    pages = [parse_image_bytes(png, "image/png") for png in pdf_pages_as_pngs(data)]
+    with ThreadPoolExecutor(max_workers=4) as pool:  # all pages at once
+        pages = list(pool.map(lambda png: parse_image_bytes(png, "image/png"), pdf_pages_as_pngs(data)))
     return "\n\n".join(page for page in pages if page)
 
 

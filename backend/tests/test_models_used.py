@@ -39,7 +39,7 @@ def _text_reply(text):
 
 def _json_reply(schema, user):
     """What each JSON-asking part of the app would get back, picked by the schema it asked with."""
-    if schema is reading.FACTS_SCHEMA:
+    if schema in reading.FACTS_PARTS:
         return copy.deepcopy(FULL if "342" in user else ARRIVAL)
     if schema is reading.FINDINGS_SCHEMA:
         return {"findings": [{"category": "medication", "quote": "Metformin"}]}
@@ -131,7 +131,7 @@ def test_command_a_plus_does_the_reasoning_and_north_the_quick_calls(calls):
     quick = sum(1 for _, m in calls if m == llm.FAST_MODEL)
     # Command A+ reads facts, note findings, and the doctor's assumptions; it also runs the fit
     # workflow (abnormal findings, diagnoses, and 3 votes per diagnosis) and the three timeout agents.
-    assert heavy == 17
+    assert heavy == 19  # the facts are read in three parts at once
     # North: one question-writing call per guideline check (timeout, medications), then one judge call
     # for every statement checked.
     timeout_statements = len(alert["diagnostic_timeout"]["guideline_check"]["items"])
