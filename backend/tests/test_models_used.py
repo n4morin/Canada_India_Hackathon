@@ -147,7 +147,7 @@ def test_parse_model_reads_guideline_pdfs(monkeypatch, tmp_path):
     sys.path.insert(0, str(building / "guidelines"))
     sys.path.insert(0, str(building))
     import build_library  # noqa: E402
-    import cohere_parser  # noqa: E402
+    import documents  # noqa: E402
 
     sent = []
     def fake_post(url, headers, json, timeout):
@@ -155,7 +155,7 @@ def test_parse_model_reads_guideline_pdfs(monkeypatch, tmp_path):
         text = ("Parenteral anticoagulation is recommended for all patients with acute coronary syndrome at the time of "
                 "diagnosis, according to this guideline page, which was read by Cohere Parse for the library.")
         return SimpleNamespace(status_code=200, json=lambda: {"pages": [{"markdown": {"content": text}}]})
-    monkeypatch.setattr(cohere_parser.requests, "post", fake_post)
+    monkeypatch.setattr(documents.requests, "post", fake_post)
     monkeypatch.setenv("CO_API_KEY", "test-key")
 
     pdf = tmp_path / "guide.pdf"

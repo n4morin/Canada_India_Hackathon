@@ -51,10 +51,12 @@ def test_rerank_puts_the_relevant_passage_first():
 
 
 def test_parse_reads_a_page():
+    pytest.importorskip("pymupdf")
     sys.path.insert(0, str(BACK.parent / "Building"))
-    cohere_parser = pytest.importorskip("cohere_parser")
+    import documents  # noqa: E402
+
     png = BACK.parent / "Building" / "tests" / "sample_admission_note.png"
-    assert "ADMISSION" in cohere_parser.parse_image_bytes(png.read_bytes(), "image/png").upper()
+    assert "ADMISSION" in documents.parse_image_bytes(png.read_bytes(), "image/png").upper()
 
 
 def test_exa_finds_trusted_guideline_pages():

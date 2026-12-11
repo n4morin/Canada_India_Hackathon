@@ -37,7 +37,7 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z(])")
 
 def parse_pdf(pdf):
     """-> list of page texts, read by Cohere Parse. Uses the saved copy if this PDF was parsed before."""
-    from cohere_parser import parse_image_bytes, pdf_pages_as_pngs  # only needed for PDFs
+    from documents import parse_image_bytes, pdf_pages_as_pngs  # only needed for PDFs
     saved = pdf.with_suffix(".pages.json")
     if saved.exists():
         return json.loads(saved.read_text(encoding="utf-8"))
