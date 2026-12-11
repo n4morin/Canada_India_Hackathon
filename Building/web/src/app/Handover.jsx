@@ -6,7 +6,7 @@ import { num, pct, troponins } from "@/lib/risk";
 import { ecgFindings } from "./Record";
 import { Part } from "./Stepper";
 
-export const PLANS = [["treat", "Treat as a heart attack", "act"], ["watch", "Keep watching", "observe"], ["rule_out", "Rule out a heart attack", "clear"]];
+export const PLANS = [["treat", "Treat as a heart attack", "act"], ["watch", "Patient at risk - active surveillance", "observe"], ["rule_out", "Rule out a heart attack", "clear"]];
 const sentence = (s) => { const t = s.trim(); return t ? t + (/[.!?]$/.test(t) ? "" : ".") : ""; };
 const DO = { start: (m) => `Start ${m.name.toLowerCase()}, ${m.headline}`, change: (m) => `${m.name}: ${m.headline.toLowerCase()}`, pause: (m) => `Pause ${m.name.toLowerCase()}`, stop: (m) => `Stop ${m.name.toLowerCase()}`, check: (m) => `Check ${m.name.toLowerCase()}` };
 
