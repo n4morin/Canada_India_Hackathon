@@ -57,3 +57,17 @@ npm run build      # writes to Building/static; reload the browser afterward
 | `Building/web/` | React and shadcn/ui source |
 | `Building/static/` | Generated frontend served by the Python app |
 | `Building/guidelines/` | Cited passages. The UI shows only checked passages |
+
+## Intake portal
+
+The Flask intake portal has a separate entry point. See the [intake portal README](Building/README.md) for setup and launch instructions.
+
+## To do
+
+- integrate backend with file reader
+- create patient info page
+  - integrate cohere
+    - reference guidelines
+    - only make logically supported conclusions
+    - summarize key patient data
+  - add graphics

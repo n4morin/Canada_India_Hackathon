@@ -28,6 +28,8 @@ def _num(v):
 
 
 def _change_text(old, new):
+    if old <= 0:  # an undetectable first troponin (0) has no percentage change; dividing by it crashed every screen showing the case
+        return f"up from {_num(old)}" if new > old else f"unchanged from {_num(old)}"
     pct = round((new - old) / old * 100)
     return f"up {pct}% from {_num(old)}" if pct > 0 else f"down {-pct}% from {_num(old)}" if pct < 0 else f"unchanged from {_num(old)}"
 

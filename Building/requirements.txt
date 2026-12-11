@@ -2,3 +2,6 @@
 pypdf
 python-docx
 python-multipart
+flask>=3.0
+requests>=2.31
+pymupdf>=1.24

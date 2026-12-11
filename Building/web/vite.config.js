@@ -9,6 +9,7 @@ const api = ["/board", "/cases", "/documents", "/read_note", "/examples", "/pred
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  build: { outDir: "../static", emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+  // The Flask intake portal also serves its stylesheet from this directory.
+  build: { outDir: "../static", emptyOutDir: false, chunkSizeWarningLimit: 1500 },
   server: { proxy: Object.fromEntries(api.map((path) => [path, "http://127.0.0.1:8001"])) },
 });

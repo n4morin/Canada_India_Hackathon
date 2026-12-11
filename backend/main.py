@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # the saved model need
 
 import copy  # noqa: E402
 import itertools  # noqa: E402
+import os  # noqa: E402
 import threading  # noqa: E402
 from typing import Literal  # noqa: E402
 
@@ -20,6 +21,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from pydantic import BaseModel, Field, model_validator  # noqa: E402
 
 import clinical  # noqa: E402
+import diagnostic_timeout  # noqa: E402
 import llm  # noqa: E402
 import reading  # noqa: E402
 import risk  # noqa: E402
@@ -131,6 +133,8 @@ def _clean_or_422(items, key):
 CASES: dict[str, dict] = {}
 LOCK = threading.RLock()
 _case_ids, _watch_ids = itertools.count(1), itertools.count(1)
+# When an alert fires, run a Diagnostic Timeout on it automatically. Set AUTO_TIMEOUT=0 to turn this off.
+AUTO_TIMEOUT = os.environ.get("AUTO_TIMEOUT", "1") != "0"
 
 
 def _get(case_id):
@@ -162,6 +166,23 @@ def _recheck(case):
              "sentences": [{"watch_id": w["id"], "quote": w["quote"], "author": w["author"], "written_at": w["hours"]} for w in failed]}
     case["alerts"].append(alert)
     return alert
+
+
+def _timeout_for_alert(case, alert):
+    """Run a Diagnostic Timeout for a new alert and attach it. The agents take ~20 s, so they run on a copy
+    of the case outside the lock, letting other requests through. If Cohere fails, the alert still goes out."""
+    if not alert or not AUTO_TIMEOUT:
+        return
+    with LOCK:
+        snapshot = copy.deepcopy(case)
+    try:
+        result = diagnostic_timeout.run(snapshot)
+    except llm.LLMError as e:
+        result = {"label": diagnostic_timeout.LABEL, "error": str(e)}
+    with LOCK:
+        alert["diagnostic_timeout"] = result
+        if "error" not in result:
+            case["timeouts"].append(result)
 
 
 def _load_findings(case, note):
@@ -223,7 +244,8 @@ def create_case(body: NewCase, later: BackgroundTasks):
     record = got.pop("record")
     case = {"id": f"c{next(_case_ids)}", "label": body.label,
             "now": max([0] + [x["hours"] or 0 for x in record["labs"] + record["vitals"]]),
-            "record": record, "note": body.note, **got, "risk": None, "risk_history": [], "doctor_notes": [], "watches": [], "alerts": []}
+            "record": record, "note": body.note, **got, "risk": None, "risk_history": [], "doctor_notes": [], "watches": [], "alerts": [],
+            "timeouts": []}
     _rescore(case, "Arrival")
     with LOCK:
         CASES[case["id"]] = case
@@ -273,7 +295,10 @@ def add_doctor_note(case_id: str, body: DoctorNote):
                                     "note": len(case["doctor_notes"]) - 1, "start": start, "end": end,  # where to highlight it
                                     "author": body.author, "hours": hours, "status": "waiting", "fact": "", "decision": None,
                                     "at_stake": clinical.what_is_at_stake(case["record"], a["check"])})
-        return {"alert": _recheck(case), "case": _view(case)}
+        alert = _recheck(case)
+    _timeout_for_alert(case, alert)
+    with LOCK:
+        return {"alert": alert, "case": _view(case)}
 
 
 @app.post("/cases/{case_id}/results")
@@ -291,7 +316,22 @@ def add_results(case_id: str, body: Results):
                 r["ecg"] = {**(r["ecg"] or {}), **body.ecg.model_dump(exclude_none=True)}
             what = [f"{l['test']} {l['value']:g}" for l in labs] + [f"{v['type']} {v['value']:g}" for v in vitals] + (["ECG"] if body.ecg else [])
             _rescore(case, ", ".join(what))
-        return {"alert": _recheck(case), "case": _view(case)}
+        alert = _recheck(case)
+    _timeout_for_alert(case, alert)
+    with LOCK:
+        return {"alert": alert, "case": _view(case)}
+
+
+@app.post("/cases/{case_id}/diagnostic_timeout")
+def run_diagnostic_timeout(case_id: str):
+    """On demand: three agents argue for a heart attack, for the alternatives, and judge.
+    Evidence must be quoted from the case; the risk number comes from the model, never the agents."""
+    with LOCK:
+        snapshot = copy.deepcopy(_get(case_id))
+    result = diagnostic_timeout.run(snapshot)  # Cohere failure -> 503 via the LLMError handler
+    with LOCK:
+        _get(case_id)["timeouts"].append(result)
+    return result
 
 
 @app.post("/cases/{case_id}/watches/{watch_id}/decision")
