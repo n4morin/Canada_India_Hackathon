@@ -113,7 +113,7 @@ Create `backend\.env` (it is gitignored, so never commit it):
 
 ```env
 CO_API_KEY=your-cohere-key        # https://dashboard.cohere.com/api-keys
-EXA_API_KEY=your-exa-key          # optional: web search in the guideline check
+EXA_API_KEY=your-exa-key          # optional: web search in the guideline che
 ```
 
 Without a key, the app still runs: use **Load example patient** or enter values by hand.
