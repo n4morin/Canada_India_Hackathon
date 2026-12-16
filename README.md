@@ -4,6 +4,12 @@
 
 > ⚠️ **Hackathon prototype.** Not a medical device and not clinical advice. Use **synthetic patient notes only**. Every suggestion is labelled `DRAFT – requires clinician approval`.
 
+![Assess: what drives Mr. Shah's 56% heart-attack risk. Switch any group of evidence off to see the risk without it](docs/screenshots/assess.png)
+*Assess: each group of evidence adds to the risk. Thicker lines matter more, and switching one off shows the risk without it.*
+
+![Treat: medicine changes with the guideline sentence behind each one](docs/screenshots/treat.png)
+*Treat: medicines coming in, going out or changing, each with the patient facts behind it and a cited guideline sentence.*
+
 ---
 
 ## Why
