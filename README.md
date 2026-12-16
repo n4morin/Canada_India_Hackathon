@@ -106,7 +106,7 @@ Windows PowerShell, from the repository root. Needs Python 3.12 and [uv](https:/
 ```powershell
 cd Building
 uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+uv pip install --python .venv\Scripts\python.exe -r requirements.tx
 ```
 
 Create `backend\.env` (it is gitignored, so never commit it):

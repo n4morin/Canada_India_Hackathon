@@ -498,6 +498,16 @@ def guidelines():
 inbox.start()
 
 mimetypes.add_type("text/javascript", ".js")  # Windows can serve .js as text, which breaks modules
+@app.middleware("http")
+async def fresh_page(request, call_next):
+    """The page itself is never cached, so a new build shows up on a normal refresh. The scripts it loads
+    have the build's hash in their names, so those can still be cached safely."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.endswith(".html"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="ui")
 
 if __name__ == "__main__":
